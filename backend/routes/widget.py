@@ -1,18 +1,21 @@
 import json
 import os
+import traceback
 import uuid
 from typing import Any, Dict, List, Optional
 
+from ai.openai import OpenAI
+from db.main import add_widget_to_db, read_widgets_from_db, update_widget_in_db
+from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from langchain.output_parsers import PydanticOutputParser
 from langchain_core.prompts import PromptTemplate
-from langchain_openai import ChatOpenAI
 from logger import logger
 from pydantic import BaseModel, Field
 
-# Database file path
-DATABASE_FILE = "database.json"
+# Load environment variables
+load_dotenv()
 
 
 # Define the output parser for widget generation
@@ -25,43 +28,27 @@ class WidgetGenerationOutput(BaseModel):
     )
 
 
-# System message for the AI to generate widget code
-SYSTEM_MESSAGE = """You are a widget generator for an infinite canvas dashboard. 
-Your task is to generate complete HTML/JavaScript code for a widget based on the user's request.
-The code should be self-contained and only interact with its own DOM elements.
-Do not include any external dependencies or scripts.
-
-IMPORTANT WIDGET REQUIREMENTS:
-1. The widget MUST be contained entirely within its parent container
-2. NEVER use absolute positioning or fixed dimensions
-3. Always use relative sizing (100% width/height) and let the container control dimensions
-4. Use flexbox or grid for layout to ensure proper containment
-5. All elements must be properly contained within their parent elements
-6. Remove any positioning that could cause elements to render outside their containers
-7. DO NOT add borders, box-shadows, or background colors to the main widget container - the UI already provides these styles
-8. DO NOT create a wrapper div with borders - use the container parameter directly for your widget content
-
-The code MUST follow this exact pattern:
-window.widgetApi = {
-    init: function(container) {
-        // Your widget code here
-        // Use the container parameter to append your widget elements
-        // IMPORTANT: Use container's dimensions, never hardcode sizes
-        
-        // Return a cleanup function
-        return function cleanup() {
-            // Cleanup code here (remove event listeners, clear intervals, etc.)
-        };
-    }
-};
-
-Return ONLY the complete JavaScript code without any explanations or markdown formatting."""
+# Get the system message from environment variables
+SYSTEM_MESSAGE = os.getenv("WIDGET_SYSTEM_MESSAGE")
+if not SYSTEM_MESSAGE:
+    logger.error("WIDGET_SYSTEM_MESSAGE environment variable is missing")
+    raise ValueError("WIDGET_SYSTEM_MESSAGE environment variable is missing")
 
 # Create the output parser
 output_parser = PydanticOutputParser(pydantic_object=WidgetGenerationOutput)
 
 # Format instructions for the model
 format_instructions = output_parser.get_format_instructions()
+
+# Path to the assets directory
+ASSETS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets")
+
+TEMPLATE_PATH = os.path.join(ASSETS_DIR, "widget_preview_template.html")
+
+TEMPLATE_CONTENTS = ""
+
+with open(TEMPLATE_PATH, "r") as f:
+    TEMPLATE_CONTENTS = f.read()
 
 
 class Position(BaseModel):
@@ -104,64 +91,10 @@ class WidgetUpdateRequest(BaseModel):
     command: Optional[str] = None  # For AI-based updates
 
 
-# Function to read widgets from database
-def read_widgets_from_db() -> List[Dict[str, Any]]:
-    try:
-        if not os.path.exists(DATABASE_FILE):
-            logger.info(
-                f"Database file {DATABASE_FILE} does not exist, creating empty database"
-            )
-            with open(DATABASE_FILE, "w") as f:
-                json.dump({"widgets": []}, f)
-            return []
-
-        with open(DATABASE_FILE, "r") as f:
-            data = json.load(f)
-            return data.get("widgets", [])
-    except Exception as e:
-        logger.error(f"Error reading widgets from database: {str(e)}", exc_info=True)
-        return []
-
-
-# Function to write widgets to database
-def write_widgets_to_db(widgets: List[Dict[str, Any]]) -> None:
-    try:
-        with open(DATABASE_FILE, "w") as f:
-            json.dump({"widgets": widgets}, f, indent=2)
-        logger.info(f"Successfully wrote {len(widgets)} widgets to database")
-    except Exception as e:
-        logger.error(f"Error writing widgets to database: {str(e)}", exc_info=True)
-        raise HTTPException(
-            status_code=500, detail=f"Error saving widget to database: {str(e)}"
-        )
-
-
-# Function to add a widget to the database
-def add_widget_to_db(widget: Dict[str, Any]) -> None:
-    widgets = read_widgets_from_db()
-    widgets.append(widget)
-    write_widgets_to_db(widgets)
-
-
-# Function to update a widget in the database
-def update_widget_in_db(
-    widget_id: str, updated_widget: Dict[str, Any]
-) -> Dict[str, Any]:
-    widgets = read_widgets_from_db()
-    for i, widget in enumerate(widgets):
-        if widget["id"] == widget_id:
-            # Update only the fields that are provided
-            for key, value in updated_widget.items():
-                if value is not None:
-                    widgets[i][key] = value
-            write_widgets_to_db(widgets)
-            return widgets[i]
-
-    raise HTTPException(status_code=404, detail="Widget not found")
-
-
 # Create router
 router = APIRouter()
+
+model = OpenAI(model_name="gpt-4.1-nano", temperature=0.2)
 
 
 @router.get("/", response_model=List[WidgetResponse])
@@ -189,101 +122,17 @@ async def get_widget(widget_id: str):
             raise HTTPException(status_code=400, detail="Widget code not found")
 
         # Create HTML content for the widget preview
-        html_content = f"""
-        <!DOCTYPE html>
-        <html>
-          <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>{widget.get("title", "Widget Preview")}</title>
-            <style>
-              body, html {{
-                margin: 0;
-                padding: 0;
-                width: 100%;
-                height: 100%;
-                overflow: hidden;
-                font-family: system-ui, -apple-system, sans-serif;
-                background-color: #f8fafc;
-              }}
-              #widget-container {{
-                width: {widget.get("size", {}).get("width", 250)}px;
-                height: {widget.get("size", {}).get("height", 200)}px;
-                padding: 8px;
-                box-sizing: border-box;
-                background-color: white;
-                border-radius: 8px;
-                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-                margin: 20px auto;
-              }}
-              .error-container {{
-                color: #ef4444;
-                padding: 10px;
-                border: 1px solid #fca5a5;
-                border-radius: 4px;
-                background-color: #fef2f2;
-                margin: 8px;
-                font-size: 14px;
-                line-height: 1.5;
-              }}
-              .error-title {{
-                font-weight: bold;
-                margin-bottom: 4px;
-              }}
-              .error-message {{
-                white-space: pre-wrap;
-                word-break: break-word;
-              }}
-              .preview-header {{
-                text-align: center;
-                margin-bottom: 20px;
-                color: #334155;
-              }}
-              .preview-title {{
-                font-size: 24px;
-                font-weight: bold;
-                margin-bottom: 8px;
-              }}
-              .preview-subtitle {{
-                font-size: 16px;
-                color: #64748b;
-              }}
-            </style>
-          </head>
-          <body>
-            <div class="preview-header">
-              <div class="preview-title">{widget.get("title", "Widget Preview")}</div>
-              <div class="preview-subtitle">Widget ID: {widget.get("id", "unknown")}</div>
-            </div>
-            <div id="widget-container"></div>
-            <script>
-              try {{
-                {widget_code}
-                
-                // Initialize the widget
-                if (window.widgetApi && typeof window.widgetApi.init === 'function') {{
-                  window.widgetCleanup = window.widgetApi.init(document.getElementById('widget-container'));
-                }}
-              }} catch (error) {{
-                console.error('Error in custom widget:', error);
-                
-                // Create a more detailed error display
-                const errorContainer = document.getElementById('widget-container');
-                errorContainer.innerHTML = `
-                  <div class="error-container">
-                    <div class="error-title">Error loading widget</div>
-                    <div class="error-message">${{error.message || 'Unknown error'}}</div>
-                    ${{error.stack ? `<div class="error-stack" style="margin-top: 8px; font-size: 12px; color: #9ca3af;">${{error.stack}}</div>` : ''}}
-                  </div>
-                `;
-              }}
-            </script>
-          </body>
-        </html>
-        """
+        html_content = TEMPLATE_CONTENTS.format(
+            title=widget.get("title", "Widget Preview"),
+            id=widget.get("id", "unknown"),
+            widget_code=widget_code,
+            width=widget.get("size", {}).get("width", 250),
+            height=widget.get("size", {}).get("height", 200),
+        )
         return HTMLResponse(content=html_content, status_code=200)
 
     except Exception as e:
+        print(traceback.format_exc())
         logger.error(f"Error generating widget preview: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -304,11 +153,6 @@ async def generate_widget(request: WidgetRequest):
 
         # Initialize the OpenAI model
         logger.debug("Initializing OpenAI model")
-        model = ChatOpenAI(
-            model_name="gpt-4.1-nano",
-            temperature=0.2,
-            openai_api_key=api_key,
-        )
 
         # Generate a unique ID for the widget
         widget_id = f"widget-{uuid.uuid4()}"
@@ -335,20 +179,7 @@ async def generate_widget(request: WidgetRequest):
 
         # For unknown commands, use OpenAI to generate a custom widget
         formatted_prompt = PromptTemplate.from_template(
-            """
-            {systemMessage}
-            
-            User request: {command}
-            
-            Generate a widget that:
-            - Has a width of {width}px and height of {height}px
-            - Is positioned at x: {x}px, y: {y}px
-            - Is self-contained and only interacts with its own DOM elements
-            - Uses a namespace to avoid conflicts with other widgets
-            - MUST follow the exact pattern shown in the system message
-            
-            {format_instructions}
-        """
+            os.getenv("INIT_PROMPT_TEMPLATE")
         )
 
         # Format the prompt with the command and widget details
@@ -459,42 +290,10 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
 
             # Initialize the OpenAI model
             logger.debug("Initializing OpenAI model for widget update")
-            model = ChatOpenAI(
-                model_name="gpt-4.1-nano",
-                temperature=0.2,
-                openai_api_key=api_key,
-            )
 
             # Create a prompt for updating the widget
             update_prompt = PromptTemplate.from_template(
-                """
-                You are updating an existing widget for an infinite canvas dashboard.
-                
-                Current widget title: {title}
-                Current widget code:
-                ```
-                {current_code}
-                ```
-                
-                User request for update: {command}
-                
-                Generate an updated version of the widget code that addresses the user's request.
-                The code MUST follow this exact pattern:
-                window.widgetApi = {
-                    init: function(container) {
-                        // Your widget code here
-                        // Use the container parameter to append your widget elements
-                        // IMPORTANT: Use container's dimensions, never hardcode sizes
-                        
-                        // Return a cleanup function
-                        return function cleanup() {
-                            // Cleanup code here (remove event listeners, clear intervals, etc.)
-                        };
-                    }
-                };
-                
-                Return ONLY the complete JavaScript code without any explanations or markdown formatting.
-            """
+                os.getenv("UPDATE_PROMPT_TEMPLATE")
             )
 
             # Format the prompt with the current widget details
