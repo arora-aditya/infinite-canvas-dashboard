@@ -22,6 +22,7 @@ export default function Widget({ widget }: WidgetProps) {
   // Handle widget dragging
   const handleDragStart = (e: React.MouseEvent) => {
     e.stopPropagation()
+    e.preventDefault()
     setIsDragging(true)
     setStartPos({ x: e.clientX, y: e.clientY })
   }
@@ -29,22 +30,28 @@ export default function Widget({ widget }: WidgetProps) {
   const handleDragMove = (e: React.MouseEvent) => {
     if (!isDragging) return
     e.stopPropagation()
+    e.preventDefault()
 
     const dx = e.clientX - startPos.x
     const dy = e.clientY - startPos.y
 
+    // Update widget position without any constraints
+    const newPosition = {
+      x: widget.position.x + dx,
+      y: widget.position.y + dy,
+    }
+
     updateWidget({
       ...widget,
-      position: {
-        x: widget.position.x + dx,
-        y: widget.position.y + dy,
-      },
+      position: newPosition,
     })
 
     setStartPos({ x: e.clientX, y: e.clientY })
   }
 
-  const handleDragEnd = () => {
+  const handleDragEnd = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    e.preventDefault()
     setIsDragging(false)
   }
 
@@ -75,7 +82,7 @@ export default function Widget({ widget }: WidgetProps) {
   return (
     <div
       ref={widgetRef}
-      className={`absolute rounded-lg bg-white shadow-md dark:bg-slate-800 ${isDragging ? "cursor-grabbing opacity-80" : ""
+      className={`absolute rounded-lg bg-white shadow-md dark:bg-slate-800 ${isDragging ? "cursor-grabbing opacity-80 select-none" : ""
         } ${widget.zoneId ? "border-l-4" : ""}`}
       style={{
         left: `${widget.position.x}px`,
@@ -84,6 +91,7 @@ export default function Widget({ widget }: WidgetProps) {
         height: `${widget.size.height}px`,
         borderLeftColor: widget.zoneId ? getZoneColor(widget.zoneId) : "transparent",
         zIndex: isDragging ? 100 : 10,
+        userSelect: isDragging ? "none" : "auto",
       }}
       onMouseMove={handleDragMove}
       onMouseUp={handleDragEnd}
@@ -91,7 +99,7 @@ export default function Widget({ widget }: WidgetProps) {
     >
       {/* Widget header */}
       <div
-        className="flex h-8 cursor-grab items-center justify-between rounded-t-lg bg-slate-100 px-3 dark:bg-slate-700"
+        className="flex h-8 cursor-grab items-center justify-between rounded-t-lg bg-slate-100 px-3 dark:bg-slate-700 select-none"
         onMouseDown={handleDragStart}
       >
         <div className="flex items-center gap-2">

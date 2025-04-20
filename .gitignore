@@ -1,14 +1,14 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+frontend/node_modules
 
 # next.js
-/.next/
-/out/
+.next/
+frontend/out/
 
 # production
-/build
+frontend/build
 
 # debug
 npm-debug.log*
@@ -32,3 +32,8 @@ backend/.env
 backend/logs
 .DS_Store
 backend/database.json
+
+backend/.todo/
+frontend/.todo/
+
+.cursor/rules/

@@ -9,10 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 # Return the HTML content with the appropriate content type
 from fastapi.responses import HTMLResponse
+from langchain.output_parsers import PydanticOutputParser
 from langchain_core.prompts import PromptTemplate
 from langchain_openai import ChatOpenAI
 from logger import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Load environment variables
 load_dotenv()
@@ -33,6 +34,17 @@ app.add_middleware(
 
 # Database file path
 DATABASE_FILE = "database.json"
+
+
+# Define the output parser for widget generation
+class WidgetGenerationOutput(BaseModel):
+    """Output schema for widget generation."""
+
+    code: str = Field(description="The complete JavaScript code for the widget")
+    title: str = Field(
+        description="A concise title that summarizes the widget's purpose"
+    )
+
 
 # System message for the AI to generate widget code
 SYSTEM_MESSAGE = """You are a widget generator for an infinite canvas dashboard. 
@@ -65,6 +77,12 @@ window.widgetApi = {
 };
 
 Return ONLY the complete JavaScript code without any explanations or markdown formatting."""
+
+# Create the output parser
+output_parser = PydanticOutputParser(pydantic_object=WidgetGenerationOutput)
+
+# Format instructions for the model
+format_instructions = output_parser.get_format_instructions()
 
 
 class Position(BaseModel):
@@ -310,13 +328,6 @@ async def generate_widget(request: WidgetRequest):
         # Default size
         size = {"width": 250, "height": 200}
 
-        # Extract a title from the command
-        title = (
-            request.command[:20] + "..."
-            if len(request.command) > 20
-            else request.command
-        )
-
         # Determine widget type and data based on command
         widget_type = "custom"
 
@@ -330,12 +341,11 @@ async def generate_widget(request: WidgetRequest):
             Generate a widget that:
             - Has a width of {width}px and height of {height}px
             - Is positioned at x: {x}px, y: {y}px
-            - Has a which summarieze the user's request in a title 
             - Is self-contained and only interacts with its own DOM elements
             - Uses a namespace to avoid conflicts with other widgets
             - MUST follow the exact pattern shown in the system message
             
-            Return ONLY the complete JavaScript code, without any explanations or markdown formatting, or without any other backticks, the code should directly be usable in the browser.
+            {format_instructions}
         """
         )
 
@@ -347,14 +357,28 @@ async def generate_widget(request: WidgetRequest):
             height=size["height"],
             x=position["x"],
             y=position["y"],
-            title=title,
+            format_instructions=format_instructions,
         )
 
         # Call the OpenAI API
         logger.info("Calling OpenAI API for widget generation")
         response = model.invoke(formatted_prompt)
-        widget_code = response.content
-        logger.debug("Successfully generated widget code")
+
+        # Parse the response to extract code and title
+        try:
+            parsed_output = output_parser.parse(response.content)
+            widget_code = parsed_output.code
+            title = parsed_output.title
+            logger.debug(f"Successfully parsed widget code and title: {title}")
+        except Exception as e:
+            logger.warning(f"Failed to parse model output: {str(e)}")
+            # Fallback to using the entire response as code and a truncated command as title
+            widget_code = response.content
+            title = (
+                request.command[:20] + "..."
+                if len(request.command) > 20
+                else request.command
+            )
 
         # Ensure the widget code follows the required pattern
         if (
