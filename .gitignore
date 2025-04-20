@@ -37,3 +37,4 @@ backend/.todo/
 frontend/.todo/
 
 .cursor/rules/
+__pycache__/

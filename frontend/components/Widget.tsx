@@ -15,44 +15,74 @@ interface WidgetProps {
 export default function Widget({ widget }: WidgetProps) {
   const { updateWidget, removeWidget } = useCanvas()
   const [isDragging, setIsDragging] = useState(false)
-  const [startPos, setStartPos] = useState({ x: 0, y: 0 })
   const [isExpanded, setIsExpanded] = useState(false)
   const widgetRef = useRef<HTMLDivElement>(null)
+  const dragStartPosRef = useRef({ x: 0, y: 0 })
+  const widgetStartPosRef = useRef({ x: 0, y: 0 })
+  const isDraggingRef = useRef(false)
 
   // Handle widget dragging
   const handleDragStart = (e: React.MouseEvent) => {
     e.stopPropagation()
     e.preventDefault()
+
+    if (!widgetRef.current) return
+
+    isDraggingRef.current = true
     setIsDragging(true)
-    setStartPos({ x: e.clientX, y: e.clientY })
+
+    // Store initial positions
+    dragStartPosRef.current = { x: e.clientX, y: e.clientY }
+    widgetStartPosRef.current = { x: widget.position.x, y: widget.position.y }
+
+    // Add a class for dragging state
+    widgetRef.current.classList.add('dragging')
+
+    // Add event listeners to document for mouse move and up
+    document.addEventListener('mousemove', handleDocumentMouseMove)
+    document.addEventListener('mouseup', handleDocumentMouseUp)
   }
 
-  const handleDragMove = (e: React.MouseEvent) => {
-    if (!isDragging) return
-    e.stopPropagation()
-    e.preventDefault()
+  const handleDocumentMouseMove = (e: MouseEvent) => {
+    if (!isDraggingRef.current || !widgetRef.current) return
 
-    const dx = e.clientX - startPos.x
-    const dy = e.clientY - startPos.y
+    // Calculate the distance moved
+    const dx = e.clientX - dragStartPosRef.current.x
+    const dy = e.clientY - dragStartPosRef.current.y
 
-    // Update widget position without any constraints
-    const newPosition = {
-      x: widget.position.x + dx,
-      y: widget.position.y + dy,
+    // Apply transform directly to the DOM element
+    widgetRef.current.style.transform = `translate(${dx}px, ${dy}px)`
+  }
+
+  const handleDocumentMouseUp = (e: MouseEvent) => {
+    if (!isDraggingRef.current || !widgetRef.current) return
+
+    // Calculate final position
+    const dx = e.clientX - dragStartPosRef.current.x
+    const dy = e.clientY - dragStartPosRef.current.y
+
+    const finalPosition = {
+      x: widgetStartPosRef.current.x + dx,
+      y: widgetStartPosRef.current.y + dy,
     }
 
+    // Reset transform
+    widgetRef.current.style.transform = 'translate(0, 0)'
+    widgetRef.current.classList.remove('dragging')
+
+    // Update React state with final position
     updateWidget({
       ...widget,
-      position: newPosition,
+      position: finalPosition,
     })
 
-    setStartPos({ x: e.clientX, y: e.clientY })
-  }
-
-  const handleDragEnd = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    e.preventDefault()
+    // Reset dragging state
+    isDraggingRef.current = false
     setIsDragging(false)
+
+    // Remove event listeners
+    document.removeEventListener('mousemove', handleDocumentMouseMove)
+    document.removeEventListener('mouseup', handleDocumentMouseUp)
   }
 
   // Handle widget removal
@@ -79,11 +109,18 @@ export default function Widget({ widget }: WidgetProps) {
     })
   }
 
+  // Cleanup event listeners on unmount
+  useEffect(() => {
+    return () => {
+      document.removeEventListener('mousemove', handleDocumentMouseMove)
+      document.removeEventListener('mouseup', handleDocumentMouseUp)
+    }
+  }, [])
+
   return (
     <div
       ref={widgetRef}
-      className={`absolute rounded-lg bg-white shadow-md dark:bg-slate-800 ${isDragging ? "cursor-grabbing opacity-80 select-none" : ""
-        } ${widget.zoneId ? "border-l-4" : ""}`}
+      className={`absolute rounded-lg bg-white shadow-md dark:bg-slate-800 ${isDragging ? "cursor-grabbing opacity-80 select-none" : ""} ${widget.zoneId ? "border-l-4" : ""}`}
       style={{
         left: `${widget.position.x}px`,
         top: `${widget.position.y}px`,
@@ -92,10 +129,10 @@ export default function Widget({ widget }: WidgetProps) {
         borderLeftColor: widget.zoneId ? getZoneColor(widget.zoneId) : "transparent",
         zIndex: isDragging ? 100 : 10,
         userSelect: isDragging ? "none" : "auto",
+        willChange: "transform",
+        transform: "translate(0, 0)",
       }}
-      onMouseMove={handleDragMove}
-      onMouseUp={handleDragEnd}
-      onMouseLeave={handleDragEnd}
+      onMouseDown={handleDragStart}
     >
       {/* Widget header */}
       <div

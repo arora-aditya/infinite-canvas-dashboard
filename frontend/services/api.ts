@@ -40,7 +40,7 @@ export async function generateWidget(
     windowSize?: { width: number; height: number }
 ): Promise<WidgetType> {
     try {
-        const response = await fetch(`${API_URL}/generate-widget`, {
+        const response = await fetch(`${API_URL}/widgets/generate`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -59,6 +59,42 @@ export async function generateWidget(
         return await response.json();
     } catch (error) {
         console.error("Error generating widget:", error);
+        throw error;
+    }
+}
+
+/**
+ * Updates an existing widget
+ * @param widgetId The ID of the widget to update
+ * @param updateData The data to update (position, size, title, data, or command for AI-based updates)
+ * @returns The updated widget
+ */
+export async function updateWidget(
+    widgetId: string,
+    updateData: {
+        position?: { x: number; y: number };
+        size?: { width: number; height: number };
+        title?: string;
+        data?: Record<string, any>;
+        command?: string; // For AI-based updates
+    }
+): Promise<WidgetType> {
+    try {
+        const response = await fetch(`${API_URL}/widgets/${widgetId}`, {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(updateData),
+        });
+
+        if (!response.ok) {
+            throw new Error(`Failed to update widget: ${response.statusText}`);
+        }
+
+        return await response.json();
+    } catch (error) {
+        console.error("Error updating widget:", error);
         throw error;
     }
 } 

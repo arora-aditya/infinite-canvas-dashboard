@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, type ReactNode, useEffect } from "react"
 import type { WidgetType, ZoneType } from "@/lib/types"
-import { generateWidget, fetchAllWidgets } from "@/services/api"
+import { generateWidget, fetchAllWidgets, updateWidget as updateWidgetApi } from "@/services/api"
 
 interface CanvasContextType {
   widgets: WidgetType[]
@@ -70,8 +70,39 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     setWidgets([...widgets, widget])
   }
 
-  const updateWidget = (updatedWidget: WidgetType) => {
+  const updateWidget = async (updatedWidget: WidgetType) => {
+    // Update local state immediately for responsive UI
     setWidgets(widgets.map((widget) => (widget.id === updatedWidget.id ? updatedWidget : widget)))
+    
+    // Send update to backend
+    try {
+      // Only send position and size updates to the backend
+      const updateData: any = {};
+      
+      // Check if position has changed
+      const currentWidget = widgets.find(w => w.id === updatedWidget.id);
+      if (currentWidget && 
+          (currentWidget.position.x !== updatedWidget.position.x || 
+           currentWidget.position.y !== updatedWidget.position.y)) {
+        updateData.position = updatedWidget.position;
+      }
+      
+      // Check if size has changed
+      if (currentWidget && 
+          (currentWidget.size.width !== updatedWidget.size.width || 
+           currentWidget.size.height !== updatedWidget.size.height)) {
+        updateData.size = updatedWidget.size;
+      }
+      
+      // Only make API call if there are changes to send
+      if (Object.keys(updateData).length > 0) {
+        await updateWidgetApi(updatedWidget.id, updateData);
+      }
+    } catch (err) {
+      console.error("Error updating widget on backend:", err);
+      // We don't set the error state here to avoid disrupting the UI
+      // The local state update has already happened
+    }
   }
 
   const removeWidget = (id: string) => {
