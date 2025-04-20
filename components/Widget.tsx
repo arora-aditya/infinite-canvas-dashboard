@@ -139,11 +139,13 @@ function getZoneColor(zoneId: string): string {
 function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!iframeRef.current || !code) return;
 
     const iframe = iframeRef.current;
+    setError(null); // Reset error state when code changes
 
     // Set up message listener for communication between iframe and parent
     const handleMessage = (event: MessageEvent) => {
@@ -151,6 +153,9 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
 
       if (event.data.type === 'widget-ready') {
         setIsLoaded(true);
+      } else if (event.data.type === 'widget-error') {
+        setError(event.data.error);
+        setIsLoaded(true); // Still mark as loaded so we can show the error
       }
     };
 
@@ -178,6 +183,24 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
               padding: 8px;
               box-sizing: border-box;
             }
+            .error-container {
+              color: #ef4444;
+              padding: 10px;
+              border: 1px solid #fca5a5;
+              border-radius: 4px;
+              background-color: #fef2f2;
+              margin: 8px;
+              font-size: 14px;
+              line-height: 1.5;
+            }
+            .error-title {
+              font-weight: bold;
+              margin-bottom: 4px;
+            }
+            .error-message {
+              white-space: pre-wrap;
+              word-break: break-word;
+            }
           </style>
         </head>
         <body>
@@ -195,8 +218,23 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
               window.parent.postMessage({ type: 'widget-ready' }, '*');
             } catch (error) {
               console.error('Error in custom widget:', error);
-              document.getElementById('widget-container').innerHTML = 
-                '<div style="color: red; padding: 10px;">Error loading widget: ' + error.message + '</div>';
+              
+              // Create a more detailed error display
+              const errorContainer = document.getElementById('widget-container');
+              errorContainer.innerHTML = \`
+                <div class="error-container">
+                  <div class="error-title">Error loading widget</div>
+                  <div class="error-message">\${error.message || 'Unknown error'}</div>
+                  \${error.stack ? \`<div class="error-stack" style="margin-top: 8px; font-size: 12px; color: #9ca3af;">\${error.stack}</div>\` : ''}
+                </div>
+              \`;
+              
+              // Send error to parent
+              window.parent.postMessage({ 
+                type: 'widget-error', 
+                error: error.message || 'Unknown error',
+                stack: error.stack
+              }, '*');
             }
           </script>
         </body>
@@ -223,6 +261,16 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
       }
     };
   }, [code, widgetId]);
+
+  // If there's an error, display it directly in the parent component
+  if (error) {
+    return (
+      <div className="p-3 text-red-500 bg-red-50 border border-red-200 rounded-md">
+        <div className="font-bold mb-1">Error loading widget</div>
+        <div className="text-sm">{error}</div>
+      </div>
+    );
+  }
 
   return (
     <iframe

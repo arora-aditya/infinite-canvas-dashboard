@@ -4,32 +4,25 @@ import { WidgetType } from "@/lib/types";
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 /**
- * Fetches widget code from the backend API
- * @param widgetType The type of widget to fetch code for
- * @param data Additional data for the widget
- * @returns The widget code as a string
+ * Fetches all widgets from the backend API
+ * @returns An array of widgets
  */
-export async function fetchWidgetCode(widgetType: string, data?: any): Promise<string> {
+export async function fetchAllWidgets(): Promise<WidgetType[]> {
     try {
-        const response = await fetch(`${API_URL}/widget-code`, {
-            method: "POST",
+        const response = await fetch(`${API_URL}/widgets`, {
+            method: "GET",
             headers: {
                 "Content-Type": "application/json",
             },
-            body: JSON.stringify({
-                widget_type: widgetType,
-                data: data,
-            }),
         });
 
         if (!response.ok) {
-            throw new Error(`Failed to fetch widget code: ${response.statusText}`);
+            throw new Error(`Failed to fetch widgets: ${response.statusText}`);
         }
 
-        const result = await response.json();
-        return result.code;
+        return await response.json();
     } catch (error) {
-        console.error("Error fetching widget code:", error);
+        console.error("Error fetching widgets:", error);
         throw error;
     }
 }

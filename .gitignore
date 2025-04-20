@@ -31,3 +31,4 @@ backend/__pycache__/
 backend/.env
 backend/logs
 .DS_Store
+backend/database.json

@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, type ReactNode, useEffect } from "react"
 import type { WidgetType, ZoneType } from "@/lib/types"
-import { fetchWidgetCode, generateWidget } from "@/services/api"
+import { generateWidget, fetchAllWidgets } from "@/services/api"
 
 interface CanvasContextType {
   widgets: WidgetType[]
@@ -25,36 +25,8 @@ interface CanvasContextType {
 const CanvasContext = createContext<CanvasContextType | undefined>(undefined)
 
 export function CanvasProvider({ children }: { children: ReactNode }) {
-  // Initial demo widgets and zones
-  const [widgets, setWidgets] = useState<WidgetType[]>([
-    {
-      id: "widget-1",
-      type: "clock",
-      title: "Clock",
-      position: { x: 100, y: 100 },
-      size: { width: 200, height: 150 },
-      data: { timezone: "UTC" },
-    },
-    {
-      id: "widget-2",
-      type: "weather",
-      title: "Weather",
-      position: { x: 350, y: 100 },
-      size: { width: 200, height: 150 },
-      data: { location: "Tokyo" },
-      zoneId: "personal",
-    },
-    {
-      id: "widget-3",
-      type: "todo",
-      title: "Todo List",
-      position: { x: 100, y: 300 },
-      size: { width: 250, height: 200 },
-      data: { items: ["Learn React", "Build a dashboard"] },
-      zoneId: "work",
-    },
-  ])
-
+  // Initialize with empty arrays instead of demo widgets
+  const [widgets, setWidgets] = useState<WidgetType[]>([])
   const [zones, setZones] = useState<ZoneType[]>([
     {
       id: "work",
@@ -75,26 +47,22 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Fetch widget code for each widget
+  // Fetch all widgets from the backend on initialization
   useEffect(() => {
-    const fetchAllWidgetCodes = async () => {
-      for (const widget of widgets) {
-        try {
-          const code = await fetchWidgetCode(widget.type, widget.data);
-          updateWidget({
-            ...widget,
-            data: {
-              ...widget.data,
-              code,
-            },
-          });
-        } catch (err) {
-          console.error(`Error fetching code for widget ${widget.id}:`, err);
-        }
+    const loadWidgets = async () => {
+      setIsLoading(true);
+      try {
+        const fetchedWidgets = await fetchAllWidgets();
+        setWidgets(fetchedWidgets);
+      } catch (err) {
+        console.error("Error loading widgets:", err);
+        setError(err instanceof Error ? err.message : "Failed to load widgets");
+      } finally {
+        setIsLoading(false);
       }
     };
 
-    fetchAllWidgetCodes();
+    loadWidgets();
   }, []);
 
   // Widget operations
@@ -139,17 +107,8 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
 
       const newWidget = await generateWidget(command, position, windowSize);
 
-      // Fetch the widget code
-      const code = await fetchWidgetCode(newWidget.type, newWidget.data);
-
-      // Add the widget with the code
-      addWidget({
-        ...newWidget,
-        data: {
-          ...newWidget.data,
-          code,
-        },
-      });
+      // Add the widget directly since it already contains the code
+      addWidget(newWidget);
     } catch (err) {
       console.error("Error generating widget:", err);
       setError(err instanceof Error ? err.message : "Failed to generate widget");

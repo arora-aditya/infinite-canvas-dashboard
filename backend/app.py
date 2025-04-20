@@ -1,20 +1,18 @@
+import json
 import os
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+
+# Return the HTML content with the appropriate content type
+from fastapi.responses import HTMLResponse
 from langchain_core.prompts import PromptTemplate
 from langchain_openai import ChatOpenAI
 from logger import logger
 from pydantic import BaseModel
-from widget import (
-    generate_clock_widget,
-    generate_tic_tac_toe_widget,
-    generate_todo_widget,
-    generate_weather_widget,
-)
 
 # Load environment variables
 load_dotenv()
@@ -33,13 +31,40 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Database file path
+DATABASE_FILE = "database.json"
+
 # System message for the AI to generate widget code
 SYSTEM_MESSAGE = """You are a widget generator for an infinite canvas dashboard. 
 Your task is to generate complete HTML/JavaScript code for a widget based on the user's request.
 The code should be self-contained and only interact with its own DOM elements.
 Do not include any external dependencies or scripts.
-The widget should be responsive and fit within the provided dimensions.
-Return ONLY the complete HTML/JavaScript code without any explanations or markdown formatting."""
+
+IMPORTANT WIDGET REQUIREMENTS:
+1. The widget MUST be contained entirely within its parent container
+2. NEVER use absolute positioning or fixed dimensions
+3. Always use relative sizing (100% width/height) and let the container control dimensions
+4. Use flexbox or grid for layout to ensure proper containment
+5. All elements must be properly contained within their parent elements
+6. Remove any positioning that could cause elements to render outside their containers
+7. DO NOT add borders, box-shadows, or background colors to the main widget container - the UI already provides these styles
+8. DO NOT create a wrapper div with borders - use the container parameter directly for your widget content
+
+The code MUST follow this exact pattern:
+window.widgetApi = {
+    init: function(container) {
+        // Your widget code here
+        // Use the container parameter to append your widget elements
+        // IMPORTANT: Use container's dimensions, never hardcode sizes
+        
+        // Return a cleanup function
+        return function cleanup() {
+            // Cleanup code here (remove event listeners, clear intervals, etc.)
+        };
+    }
+};
+
+Return ONLY the complete JavaScript code without any explanations or markdown formatting."""
 
 
 class Position(BaseModel):
@@ -74,25 +99,177 @@ class WidgetCodeRequest(BaseModel):
     data: Optional[Dict[str, Any]] = None
 
 
+# Function to read widgets from database
+def read_widgets_from_db() -> List[Dict[str, Any]]:
+    try:
+        if not os.path.exists(DATABASE_FILE):
+            logger.info(
+                f"Database file {DATABASE_FILE} does not exist, creating empty database"
+            )
+            with open(DATABASE_FILE, "w") as f:
+                json.dump({"widgets": []}, f)
+            return []
+
+        with open(DATABASE_FILE, "r") as f:
+            data = json.load(f)
+            return data.get("widgets", [])
+    except Exception as e:
+        logger.error(f"Error reading widgets from database: {str(e)}", exc_info=True)
+        return []
+
+
+# Function to write widgets to database
+def write_widgets_to_db(widgets: List[Dict[str, Any]]) -> None:
+    try:
+        with open(DATABASE_FILE, "w") as f:
+            json.dump({"widgets": widgets}, f, indent=2)
+        logger.info(f"Successfully wrote {len(widgets)} widgets to database")
+    except Exception as e:
+        logger.error(f"Error writing widgets to database: {str(e)}", exc_info=True)
+        raise HTTPException(
+            status_code=500, detail=f"Error saving widget to database: {str(e)}"
+        )
+
+
+# Function to add a widget to the database
+def add_widget_to_db(widget: Dict[str, Any]) -> None:
+    widgets = read_widgets_from_db()
+    widgets.append(widget)
+    write_widgets_to_db(widgets)
+
+
 @app.get("/")
 async def root():
     logger.debug("Root endpoint accessed")
     return {"message": "Infinite Canvas Widget API"}
 
 
+@app.get("/widgets", response_model=List[WidgetResponse])
+async def get_widgets():
+    try:
+        logger.info("Retrieving all widgets from database")
+        widgets = read_widgets_from_db()
+        return widgets
+    except Exception as e:
+        logger.error(f"Error retrieving widgets: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/widgets/{widget_id}", response_class=HTMLResponse)
+async def get_widget(widget_id: str):
+    try:
+        widgets = read_widgets_from_db()
+        widget = next((w for w in widgets if w["id"] == widget_id), None)
+        if not widget:
+            raise HTTPException(status_code=404, detail="Widget not found")
+
+        # Get the widget code
+        widget_code = widget.get("data", {}).get("code", "")
+        if not widget_code:
+            raise HTTPException(status_code=400, detail="Widget code not found")
+
+        # Create HTML content for the widget preview
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>{widget.get("title", "Widget Preview")}</title>
+            <style>
+              body, html {{
+                margin: 0;
+                padding: 0;
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
+                font-family: system-ui, -apple-system, sans-serif;
+                background-color: #f8fafc;
+              }}
+              #widget-container {{
+                width: {widget.get("size", {}).get("width", 250)}px;
+                height: {widget.get("size", {}).get("height", 200)}px;
+                padding: 8px;
+                box-sizing: border-box;
+                background-color: white;
+                border-radius: 8px;
+                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+                margin: 20px auto;
+              }}
+              .error-container {{
+                color: #ef4444;
+                padding: 10px;
+                border: 1px solid #fca5a5;
+                border-radius: 4px;
+                background-color: #fef2f2;
+                margin: 8px;
+                font-size: 14px;
+                line-height: 1.5;
+              }}
+              .error-title {{
+                font-weight: bold;
+                margin-bottom: 4px;
+              }}
+              .error-message {{
+                white-space: pre-wrap;
+                word-break: break-word;
+              }}
+              .preview-header {{
+                text-align: center;
+                margin-bottom: 20px;
+                color: #334155;
+              }}
+              .preview-title {{
+                font-size: 24px;
+                font-weight: bold;
+                margin-bottom: 8px;
+              }}
+              .preview-subtitle {{
+                font-size: 16px;
+                color: #64748b;
+              }}
+            </style>
+          </head>
+          <body>
+            <div class="preview-header">
+              <div class="preview-title">{widget.get("title", "Widget Preview")}</div>
+              <div class="preview-subtitle">Widget ID: {widget.get("id", "unknown")}</div>
+            </div>
+            <div id="widget-container"></div>
+            <script>
+              try {{
+                {widget_code}
+                
+                // Initialize the widget
+                if (window.widgetApi && typeof window.widgetApi.init === 'function') {{
+                  window.widgetCleanup = window.widgetApi.init(document.getElementById('widget-container'));
+                }}
+              }} catch (error) {{
+                console.error('Error in custom widget:', error);
+                
+                // Create a more detailed error display
+                const errorContainer = document.getElementById('widget-container');
+                errorContainer.innerHTML = `
+                  <div class="error-container">
+                    <div class="error-title">Error loading widget</div>
+                    <div class="error-message">${{error.message || 'Unknown error'}}</div>
+                    ${{error.stack ? `<div class="error-stack" style="margin-top: 8px; font-size: 12px; color: #9ca3af;">${{error.stack}}</div>` : ''}}
+                  </div>
+                `;
+              }}
+            </script>
+          </body>
+        </html>
+        """
+        return HTMLResponse(content=html_content, status_code=200)
+
+    except Exception as e:
+        logger.error(f"Error generating widget preview: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.post("/generate-widget", response_model=WidgetResponse)
 async def generate_widget(request: WidgetRequest):
-    return {
-        "id": "widget-52cecad1-a765-4077-8ceb-2b6790ff7976",
-        "type": "custom",
-        "title": "Create a tic-tac-toe...",
-        "position": {"x": 500, "y": 325},
-        "size": {"width": 250, "height": 200},
-        "data": {
-            "code": "<div id=\"widget-12345\" style=\"position:absolute; left:500px; top:325px; width:250px; height:200px; border:1px solid #ccc; box-shadow:2px 2px 5px rgba(0,0,0,0.1); font-family:sans-serif; display:flex; flex-direction:column; background:#fff;\">\n  <div style=\"background:#f0f0f0; padding:8px; font-weight:bold; text-align:center;\">Create a tic-tac-toe...</div>\n  <canvas id=\"tic-tac-toe-canvas-12345\" width=\"250\" height=\"150\" style=\"flex:1; cursor:pointer; display:block;\"></canvas>\n</div>\n<script>\n(function() {\n  const namespace = 'widget-12345';\n  const container = document.getElementById('widget-12345');\n  const canvas = document.getElementById('tic-tac-toe-canvas-12345');\n  const ctx = canvas.getContext('2d');\n\n  const gridSize = 3;\n  const cellSize = Math.min(canvas.width, canvas.height) / gridSize;\n  let board = [\n    ['', '', ''],\n    ['', '', ''],\n    ['', '', '']\n  ];\n  let currentPlayer = 'X';\n  let gameOver = false;\n\n  function drawGrid() {\n    ctx.clearRect(0, 0, canvas.width, canvas.height);\n    ctx.strokeStyle = '#000';\n    ctx.lineWidth = 2;\n    for (let i = 1; i < gridSize; i++) {\n      ctx.beginPath();\n      ctx.moveTo(i * cellSize, 0);\n      ctx.lineTo(i * cellSize, gridSize * cellSize);\n      ctx.stroke();\n\n      ctx.beginPath();\n      ctx.moveTo(0, i * cellSize);\n      ctx.lineTo(gridSize * cellSize, i * cellSize);\n      ctx.stroke();\n    }\n    // Draw X and O\n    for (let row = 0; row < gridSize; row++) {\n      for (let col = 0; col < gridSize; col++) {\n        const mark = board[row][col];\n        if (mark) {\n          drawMark(mark, row, col);\n        }\n      }\n    }\n  }\n\n  function drawMark(mark, row, col) {\n    const x = col * cellSize + cellSize / 2;\n    const y = row * cellSize + cellSize / 2;\n    ctx.strokeStyle = '#000';\n    ctx.lineWidth = 2;\n    ctx.font = `${cellSize * 0.8}px sans-serif`;\n    ctx.textAlign = 'center';\n    ctx.textBaseline = 'middle';\n    ctx.fillStyle = '#000';\n    ctx.fillText(mark, x, y);\n  }\n\n  function checkWin(player) {\n    // Check rows\n    for (let r = 0; r < gridSize; r++) {\n      if (board[r].every(cell => cell === player)) return true;\n    }\n    // Check columns\n    for (let c = 0; c < gridSize; c++) {\n      let win = true;\n      for (let r = 0; r < gridSize; r++) {\n        if (board[r][c] !== player) {\n          win = false;\n          break;\n        }\n      }\n      if (win) return true;\n    }\n    // Check diagonals\n    if (board[0][0] === player && board[1][1] === player && board[2][2] === player) return true;\n    if (board[0][2] === player && board[1][1] === player && board[2][0] === player) return true;\n    return false;\n  }\n\n  function checkDraw() {\n    for (let r = 0; r < gridSize; r++) {\n      for (let c = 0; c < gridSize; c++) {\n        if (board[r][c] === '') return false;\n      }\n    }\n    return true;\n  }\n\n  function handleClick(event) {\n    if (gameOver) return;\n    const rect = canvas.getBoundingClientRect();\n    const x = event.clientX - rect.left;\n    const y = event.clientY - rect.top;\n    const col = Math.floor(x / cellSize);\n    const row = Math.floor(y / cellSize);\n    if (row >= 0 && row < gridSize && col >= 0 && col < gridSize) {\n      if (board[row][col] === '') {\n        board[row][col] = currentPlayer;\n        drawGrid();\n        if (checkWin(currentPlayer)) {\n          alert(currentPlayer + ' wins!');\n          gameOver = true;\n        } else if (checkDraw()) {\n          alert('Draw!');\n          gameOver = true;\n        } else {\n          currentPlayer = currentPlayer === 'X' ? 'O' : 'X';\n        }\n      }\n    }\n  }\n\n  drawGrid();\n  canvas.addEventListener('click', handleClick);\n})();\n</script>"
-        },
-        "zone_id": "zone-12345",
-    }
     try:
         logger.info(f"Generating widget for command: {request.command}")
 
@@ -113,24 +290,6 @@ async def generate_widget(request: WidgetRequest):
             openai_api_key=api_key,
         )
 
-        # Create a prompt template
-        prompt = PromptTemplate.from_template(
-            """
-            {systemMessage}
-            
-            User request: {command}
-            
-            Generate a widget that:
-            - Has a width of {width}px and height of {height}px
-            - Is positioned at x: {x}px, y: {y}px
-            - Has a title of "{title}"
-            - Is self-contained and only interacts with its own DOM elements
-            - Uses a namespace to avoid conflicts with other widgets
-            
-            Return ONLY the complete HTML/JavaScript code, without any explanations or markdown formatting, or without any other backticks, the code should directly be usable in the browser.
-        """
-        )
-
         # Generate a unique ID for the widget
         widget_id = f"widget-{uuid.uuid4()}"
         logger.debug(f"Generated widget ID: {widget_id}")
@@ -144,8 +303,8 @@ async def generate_widget(request: WidgetRequest):
         )
 
         position = {
-            "x": -request.canvas_position.x + window_width / 2 - 100,
-            "y": -request.canvas_position.y + window_height / 2 - 75,
+            "x": request.canvas_position.x + window_width / 2 - 100,
+            "y": request.canvas_position.y + window_height / 2 - 75,
         }
 
         # Default size
@@ -158,8 +317,30 @@ async def generate_widget(request: WidgetRequest):
             else request.command
         )
 
+        # Determine widget type and data based on command
+        widget_type = "custom"
+
+        # For unknown commands, use OpenAI to generate a custom widget
+        formatted_prompt = PromptTemplate.from_template(
+            """
+            {systemMessage}
+            
+            User request: {command}
+            
+            Generate a widget that:
+            - Has a width of {width}px and height of {height}px
+            - Is positioned at x: {x}px, y: {y}px
+            - Has a which summarieze the user's request in a title 
+            - Is self-contained and only interacts with its own DOM elements
+            - Uses a namespace to avoid conflicts with other widgets
+            - MUST follow the exact pattern shown in the system message
+            
+            Return ONLY the complete JavaScript code, without any explanations or markdown formatting, or without any other backticks, the code should directly be usable in the browser.
+        """
+        )
+
         # Format the prompt with the command and widget details
-        formatted_prompt = prompt.format(
+        formatted_prompt = formatted_prompt.format(
             systemMessage=SYSTEM_MESSAGE,
             command=request.command,
             width=size["width"],
@@ -175,47 +356,54 @@ async def generate_widget(request: WidgetRequest):
         widget_code = response.content
         logger.debug("Successfully generated widget code")
 
-        # Return the widget with the generated code
-        return {
+        # Ensure the widget code follows the required pattern
+        if (
+            "window.widgetApi" not in widget_code
+            or "init: function(container)" not in widget_code
+        ):
+            logger.warning(
+                "Generated widget code does not follow the required pattern, attempting to fix"
+            )
+            # Try to wrap the code in the required pattern if it's not already
+            if "window.widgetApi" not in widget_code:
+                widget_code = f"""
+                window.widgetApi = {{
+                    init: function(container) {{
+                        {widget_code}
+                        
+                        // Return cleanup function
+                        return function cleanup() {{}};
+                    }}
+                }};
+                """
+
+        # Clean up any markdown formatting that might be present
+        widget_code = (
+            widget_code.replace("```javascript", "")
+            .replace("```js", "")
+            .replace("```", "")
+            .strip()
+        )
+
+        # Create the widget response
+        widget_response = {
             "id": widget_id,
-            "type": "custom",
+            "type": widget_type,
             "title": title,
             "position": position,
             "size": size,
             "data": {"code": widget_code},
+            "zone_id": None,
         }
+
+        # Save the widget to the database
+        add_widget_to_db(widget_response)
+
+        # Return the widget with the generated code
+        return widget_response
+
     except Exception as e:
         logger.error(f"Error generating widget: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/widget-code")
-async def get_widget_code(request: WidgetCodeRequest):
-    try:
-        logger.info(f"Generating widget code for type: {request.widget_type}")
-
-        widget_code = ""
-        if request.widget_type == "clock":
-            timezone = request.data.get("timezone", "UTC") if request.data else "UTC"
-            widget_code = generate_clock_widget(timezone)
-        elif request.widget_type == "weather":
-            location = (
-                request.data.get("location", "Tokyo") if request.data else "Tokyo"
-            )
-            widget_code = generate_weather_widget(location)
-        elif request.widget_type == "todo":
-            items = request.data.get("items", []) if request.data else []
-            widget_code = generate_todo_widget(items)
-        elif request.widget_type == "tic-tac-toe":
-            widget_code = generate_tic_tac_toe_widget()
-        else:
-            raise HTTPException(
-                status_code=400, detail=f"Unknown widget type: {request.widget_type}"
-            )
-
-        return {"code": widget_code}
-    except Exception as e:
-        logger.error(f"Error generating widget code: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
