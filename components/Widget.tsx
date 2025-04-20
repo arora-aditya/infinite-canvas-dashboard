@@ -1,14 +1,9 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
-
 import { Input } from "@/components/ui/input"
-
-import { useEffect } from "react"
-
+import { useEffect, useState, useRef } from "react"
 import type React from "react"
-
-import { useState, useRef } from "react"
 import { useCanvas } from "@/hooks/useCanvas"
 import type { WidgetType } from "@/lib/types"
 import { Grip, X, Maximize2, Minimize2 } from "lucide-react"
@@ -70,35 +65,18 @@ export default function Widget({ widget }: WidgetProps) {
       size: isExpanded
         ? widget.originalSize || widget.size
         : {
-            width: widget.size.width * 1.5,
-            height: widget.size.height * 1.5,
-          },
+          width: widget.size.width * 1.5,
+          height: widget.size.height * 1.5,
+        },
       originalSize: isExpanded ? undefined : widget.size,
     })
-  }
-
-  // Determine which widget component to render based on type
-  const WidgetContent = () => {
-    switch (widget.type) {
-      case "clock":
-        return <ClockWidget timezone={widget.data?.timezone} />
-      case "weather":
-        return <WeatherWidget location={widget.data?.location} />
-      case "todo":
-        return <TodoWidget items={widget.data?.items || []} />
-      case "note":
-        return <NoteWidget content={widget.data?.content || ""} />
-      default:
-        return <div>Unknown widget type</div>
-    }
   }
 
   return (
     <div
       ref={widgetRef}
-      className={`absolute rounded-lg bg-white shadow-md dark:bg-slate-800 ${
-        isDragging ? "cursor-grabbing opacity-80" : ""
-      } ${widget.zoneId ? "border-l-4" : ""}`}
+      className={`absolute rounded-lg bg-white shadow-md dark:bg-slate-800 ${isDragging ? "cursor-grabbing opacity-80" : ""
+        } ${widget.zoneId ? "border-l-4" : ""}`}
       style={{
         left: `${widget.position.x}px`,
         top: `${widget.position.y}px`,
@@ -138,7 +116,7 @@ export default function Widget({ widget }: WidgetProps) {
 
       {/* Widget content */}
       <div className="h-[calc(100%-2rem)] overflow-auto p-3">
-        <WidgetContent />
+        <CustomWidget code={widget.data?.code || ""} widgetId={widget.id} />
       </div>
     </div>
   )
@@ -157,94 +135,101 @@ function getZoneColor(zoneId: string): string {
   return colors[zoneId] || colors.default
 }
 
-// Widget components
-function ClockWidget({ timezone = "UTC" }: { timezone?: string }) {
-  const [time, setTime] = useState(new Date())
+// Custom widget component that renders HTML/JS code
+function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTime(new Date())
-    }, 1000)
+    if (!iframeRef.current || !code) return;
 
-    return () => clearInterval(timer)
-  }, [])
+    const iframe = iframeRef.current;
 
-  const formattedTime = new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "numeric",
-    second: "numeric",
-    timeZone: timezone,
-    hour12: true,
-  }).format(time)
+    // Set up message listener for communication between iframe and parent
+    const handleMessage = (event: MessageEvent) => {
+      if (event.source !== iframe.contentWindow) return;
+
+      if (event.data.type === 'widget-ready') {
+        setIsLoaded(true);
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+
+    // Create the iframe content
+    const iframeContent = `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>
+            body, html {
+              margin: 0;
+              padding: 0;
+              width: 100%;
+              height: 100%;
+              overflow: hidden;
+              font-family: system-ui, -apple-system, sans-serif;
+            }
+            #widget-container {
+              width: 100%;
+              height: 100%;
+              padding: 8px;
+              box-sizing: border-box;
+            }
+          </style>
+        </head>
+        <body>
+          <div id="widget-container"></div>
+          <script>
+            try {
+              ${code}
+              
+              // Initialize the widget
+              if (window.widgetApi && typeof window.widgetApi.init === 'function') {
+                window.widgetCleanup = window.widgetApi.init(document.getElementById('widget-container'));
+              }
+              
+              // Notify parent that widget is ready
+              window.parent.postMessage({ type: 'widget-ready' }, '*');
+            } catch (error) {
+              console.error('Error in custom widget:', error);
+              document.getElementById('widget-container').innerHTML = 
+                '<div style="color: red; padding: 10px;">Error loading widget: ' + error.message + '</div>';
+            }
+          </script>
+        </body>
+      </html>
+    `;
+
+    // Set the iframe content using srcdoc
+    iframe.srcdoc = iframeContent;
+
+    // Clean up when the component unmounts
+    return () => {
+      window.removeEventListener('message', handleMessage);
+
+      // Call cleanup function if it exists
+      if (iframe.contentWindow) {
+        try {
+          const win = iframe.contentWindow as any;
+          if (typeof win.widgetCleanup === 'function') {
+            win.widgetCleanup();
+          }
+        } catch (e) {
+          console.error('Error cleaning up widget:', e);
+        }
+      }
+    };
+  }, [code, widgetId]);
 
   return (
-    <div className="flex h-full flex-col items-center justify-center">
-      <div className="text-2xl font-bold">{formattedTime}</div>
-      <div className="mt-2 text-sm text-slate-500">{timezone}</div>
-    </div>
-  )
-}
-
-function WeatherWidget({ location = "Tokyo" }: { location?: string }) {
-  // In a real app, this would fetch from a weather API
-  return (
-    <div className="flex h-full flex-col items-center justify-center">
-      <div className="text-5xl font-bold">23°C</div>
-      <div className="mt-2 text-lg">Partly Cloudy</div>
-      <div className="mt-1 text-sm text-slate-500">{location}</div>
-    </div>
-  )
-}
-
-function TodoWidget({ items = [] }: { items?: string[] }) {
-  const [todos, setTodos] = useState(items)
-  const [newTodo, setNewTodo] = useState("")
-
-  const addTodo = () => {
-    if (newTodo.trim()) {
-      setTodos([...todos, newTodo])
-      setNewTodo("")
-    }
-  }
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="mb-2 flex">
-        <Input
-          value={newTodo}
-          onChange={(e) => setNewTodo(e.target.value)}
-          placeholder="Add a task..."
-          className="flex-1"
-          onKeyDown={(e) => e.key === "Enter" && addTodo()}
-        />
-        <Button onClick={addTodo} className="ml-2">
-          Add
-        </Button>
-      </div>
-      <ul className="space-y-1 overflow-auto">
-        {todos.map((todo, index) => (
-          <li key={index} className="flex items-center rounded bg-slate-100 p-2 dark:bg-slate-700">
-            <input type="checkbox" className="mr-2" />
-            <span>{todo}</span>
-          </li>
-        ))}
-        {todos.length === 0 && <li className="text-center text-sm text-slate-500">No tasks yet</li>}
-      </ul>
-    </div>
-  )
-}
-
-function NoteWidget({ content = "" }: { content?: string }) {
-  const [note, setNote] = useState(content)
-
-  return (
-    <div className="h-full">
-      <textarea
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="Write your notes here..."
-        className="h-full w-full resize-none rounded border-none bg-transparent p-0 focus:outline-none focus:ring-0"
-      />
-    </div>
-  )
+    <iframe
+      ref={iframeRef}
+      className="w-full h-full border-0"
+      title={`Custom Widget ${widgetId}`}
+      sandbox="allow-scripts allow-same-origin"
+    />
+  );
 }

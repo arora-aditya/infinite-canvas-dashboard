@@ -4,7 +4,7 @@ import type React from "react"
 
 import { useState } from "react"
 import { useCanvas } from "@/hooks/useCanvas"
-import { processCommand } from "@/lib/ai-service"
+import { generateWidget } from "@/services/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { X } from "lucide-react"
@@ -26,7 +26,7 @@ export default function CommandInput({ onToggle }: CommandInputProps) {
 
     try {
       // Process the command and generate a widget
-      const widget = await processCommand(command, position)
+      const widget = await generateWidget(command, position)
       if (widget) {
         addWidget(widget)
         setCommand("")

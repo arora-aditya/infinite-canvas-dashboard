@@ -1,7 +1,8 @@
 "use client"
 
-import { createContext, useContext, useState, type ReactNode } from "react"
+import { createContext, useContext, useState, type ReactNode, useEffect } from "react"
 import type { WidgetType, ZoneType } from "@/lib/types"
+import { fetchWidgetCode, generateWidget } from "@/services/api"
 
 interface CanvasContextType {
   widgets: WidgetType[]
@@ -16,6 +17,9 @@ interface CanvasContextType {
   removeZone: (id: string) => void
   setPosition: (position: { x: number; y: number }) => void
   setScale: (scale: number) => void
+  generateWidgetFromCommand: (command: string) => Promise<void>
+  isLoading: boolean
+  error: string | null
 }
 
 const CanvasContext = createContext<CanvasContextType | undefined>(undefined)
@@ -68,6 +72,30 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
 
   const [position, setPosition] = useState({ x: 0, y: 0 })
   const [scale, setScale] = useState(1)
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Fetch widget code for each widget
+  useEffect(() => {
+    const fetchAllWidgetCodes = async () => {
+      for (const widget of widgets) {
+        try {
+          const code = await fetchWidgetCode(widget.type, widget.data);
+          updateWidget({
+            ...widget,
+            data: {
+              ...widget.data,
+              code,
+            },
+          });
+        } catch (err) {
+          console.error(`Error fetching code for widget ${widget.id}:`, err);
+        }
+      }
+    };
+
+    fetchAllWidgetCodes();
+  }, []);
 
   // Widget operations
   const addWidget = (widget: WidgetType) => {
@@ -98,6 +126,38 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     setWidgets(widgets.map((widget) => (widget.zoneId === id ? { ...widget, zoneId: undefined } : widget)))
   }
 
+  // Generate a new widget from a command
+  const generateWidgetFromCommand = async (command: string) => {
+    setIsLoading(true);
+    setError(null);
+
+    try {
+      const windowSize = {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      };
+
+      const newWidget = await generateWidget(command, position, windowSize);
+
+      // Fetch the widget code
+      const code = await fetchWidgetCode(newWidget.type, newWidget.data);
+
+      // Add the widget with the code
+      addWidget({
+        ...newWidget,
+        data: {
+          ...newWidget.data,
+          code,
+        },
+      });
+    } catch (err) {
+      console.error("Error generating widget:", err);
+      setError(err instanceof Error ? err.message : "Failed to generate widget");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <CanvasContext.Provider
       value={{
@@ -113,6 +173,9 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
         removeZone,
         setPosition,
         setScale,
+        generateWidgetFromCommand,
+        isLoading,
+        error,
       }}
     >
       {children}
