@@ -2,6 +2,7 @@ import os
 
 from ai.model import Model
 from langchain_openai import ChatOpenAI
+from logger import logger
 
 
 class OpenAI(Model):
@@ -15,4 +16,5 @@ class OpenAI(Model):
         )
 
     def invoke(self, prompt: str) -> str:
+        logger.info(f"Invoking OpenAI with prompt: {prompt}")
         return self.model.invoke(prompt)

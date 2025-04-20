@@ -71,37 +71,55 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
   }
 
   const updateWidget = async (updatedWidget: WidgetType) => {
-    // Update local state immediately for responsive UI
-    setWidgets(widgets.map((widget) => (widget.id === updatedWidget.id ? updatedWidget : widget)))
-    
-    // Send update to backend
+    // Store the original widgets state in case of error
+    const originalWidgets = [...widgets];
+    const currentWidget = originalWidgets.find(w => w.id === updatedWidget.id);
+
+    if (!currentWidget) {
+      console.error("Widget not found for update:", updatedWidget.id);
+      return; // Or handle appropriately
+    }
+
     try {
-      // Only send position and size updates to the backend
-      const updateData: any = {};
-      
+      // Prepare update data by comparing with the current state
+      const updateData: Partial<Pick<WidgetType, 'position' | 'size' | 'data'>> & { command?: string } = {};
+
       // Check if position has changed
-      const currentWidget = widgets.find(w => w.id === updatedWidget.id);
-      if (currentWidget && 
-          (currentWidget.position.x !== updatedWidget.position.x || 
-           currentWidget.position.y !== updatedWidget.position.y)) {
+      if (currentWidget.position.x !== updatedWidget.position.x ||
+        currentWidget.position.y !== updatedWidget.position.y) {
         updateData.position = updatedWidget.position;
       }
-      
+
       // Check if size has changed
-      if (currentWidget && 
-          (currentWidget.size.width !== updatedWidget.size.width || 
-           currentWidget.size.height !== updatedWidget.size.height)) {
+      if (currentWidget.size.width !== updatedWidget.size.width ||
+        currentWidget.size.height !== updatedWidget.size.height) {
         updateData.size = updatedWidget.size;
       }
-      
-      // Only make API call if there are changes to send
+
+      // Check if there's a command for AI-based update
+      if (updatedWidget.data?.command) {
+        updateData.command = updatedWidget.data.command;
+      }
+
+      // Only make API call if there are actual changes to send
       if (Object.keys(updateData).length > 0) {
-        await updateWidgetApi(updatedWidget.id, updateData);
+        console.log("Sending update to backend:", updateData); // Debug log
+        const responseWidget = await updateWidgetApi(updatedWidget.id, updateData);
+
+        // Update state *only* after successful API response
+        setWidgets(prevWidgets =>
+          prevWidgets.map((widget) =>
+            widget.id === updatedWidget.id ? { ...widget, ...responseWidget } : widget
+          )
+        );
+      } else {
+        console.log("No changes detected, skipping API call for widget:", updatedWidget.id); // Debug log
       }
     } catch (err) {
       console.error("Error updating widget on backend:", err);
-      // We don't set the error state here to avoid disrupting the UI
-      // The local state update has already happened
+      // Revert to original state on error
+      setWidgets(originalWidgets);
+      // setError(err instanceof Error ? err.message : "Failed to update widget");
     }
   }
 

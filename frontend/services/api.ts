@@ -1,7 +1,7 @@
 import { WidgetType } from "@/lib/types";
 
 // Get the API URL from environment variables
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, '');
 
 /**
  * Fetches all widgets from the backend API

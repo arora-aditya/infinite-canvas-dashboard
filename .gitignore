@@ -32,6 +32,7 @@ backend/.env
 backend/logs
 .DS_Store
 backend/database.json
+backend/database copy.json
 
 backend/.todo/
 frontend/.todo/

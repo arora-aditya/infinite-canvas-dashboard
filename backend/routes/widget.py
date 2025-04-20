@@ -5,7 +5,12 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from ai.openai import OpenAI
-from db.main import add_widget_to_db, read_widgets_from_db, update_widget_in_db
+from db.main import (
+    add_widget_to_db,
+    delete_widget_from_db,
+    read_widgets_from_db,
+    update_widget_in_db,
+)
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
@@ -50,6 +55,13 @@ TEMPLATE_CONTENTS = ""
 with open(TEMPLATE_PATH, "r") as f:
     TEMPLATE_CONTENTS = f.read()
 
+CREATE_WIDGET_PROMPT_TEMPLATE = os.getenv("INIT_PROMPT_TEMPLATE")
+UPDATE_WIDGET_PROMPT_TEMPLATE = os.getenv("UPDATE_PROMPT_TEMPLATE")
+
+
+logger.info(f"CREATE_WIDGET_PROMPT_TEMPLATE: {CREATE_WIDGET_PROMPT_TEMPLATE}")
+logger.info(f"UPDATE_WIDGET_PROMPT_TEMPLATE: {UPDATE_WIDGET_PROMPT_TEMPLATE}")
+
 
 class Position(BaseModel):
     x: int
@@ -93,11 +105,10 @@ class WidgetUpdateRequest(BaseModel):
 
 # Create router
 router = APIRouter()
-
 model = OpenAI(model_name="gpt-4.1-nano", temperature=0.2)
 
 
-@router.get("/", response_model=List[WidgetResponse])
+@router.get("", response_model=List[WidgetResponse])
 async def get_widgets():
     try:
         logger.info("Retrieving all widgets from database")
@@ -178,9 +189,7 @@ async def generate_widget(request: WidgetRequest):
         widget_type = "custom"
 
         # For unknown commands, use OpenAI to generate a custom widget
-        formatted_prompt = PromptTemplate.from_template(
-            os.getenv("INIT_PROMPT_TEMPLATE")
-        )
+        formatted_prompt = PromptTemplate.from_template(CREATE_WIDGET_PROMPT_TEMPLATE)
 
         # Format the prompt with the command and widget details
         formatted_prompt = formatted_prompt.format(
@@ -292,9 +301,7 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
             logger.debug("Initializing OpenAI model for widget update")
 
             # Create a prompt for updating the widget
-            update_prompt = PromptTemplate.from_template(
-                os.getenv("UPDATE_PROMPT_TEMPLATE")
-            )
+            update_prompt = PromptTemplate.from_template(UPDATE_WIDGET_PROMPT_TEMPLATE)
 
             # Format the prompt with the current widget details
             formatted_prompt = update_prompt.format(
@@ -361,4 +368,15 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
 
     except Exception as e:
         logger.error(f"Error updating widget: {str(e)}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/{widget_id}")
+async def delete_widget(widget_id: str):
+    try:
+        logger.info(f"Deleting widget {widget_id}")
+        delete_widget_from_db(widget_id)
+        return {"message": "Widget deleted successfully"}
+    except Exception as e:
+        logger.error(f"Error deleting widget: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))

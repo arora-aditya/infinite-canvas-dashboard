@@ -6,7 +6,14 @@ import { useEffect, useState, useRef } from "react"
 import type React from "react"
 import { useCanvas } from "@/hooks/useCanvas"
 import type { WidgetType } from "@/lib/types"
-import { Grip, X, Maximize2, Minimize2 } from "lucide-react"
+import { Grip, X, Maximize2, Minimize2, MoreVertical } from "lucide-react"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 
 interface WidgetProps {
   widget: WidgetType
@@ -16,6 +23,8 @@ export default function Widget({ widget }: WidgetProps) {
   const { updateWidget, removeWidget } = useCanvas()
   const [isDragging, setIsDragging] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
+  const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState(false)
+  const [updateCommand, setUpdateCommand] = useState("")
   const widgetRef = useRef<HTMLDivElement>(null)
   const dragStartPosRef = useRef({ x: 0, y: 0 })
   const widgetStartPosRef = useRef({ x: 0, y: 0 })
@@ -109,6 +118,25 @@ export default function Widget({ widget }: WidgetProps) {
     })
   }
 
+  // Handle widget update
+  const handleUpdate = async () => {
+    if (!updateCommand.trim()) return;
+
+    try {
+      await updateWidget({
+        ...widget,
+        data: {
+          ...widget.data,
+          command: updateCommand
+        }
+      });
+      setIsUpdateDialogOpen(false);
+      setUpdateCommand("");
+    } catch (err) {
+      console.error("Error updating widget:", err);
+    }
+  };
+
   // Cleanup event listeners on unmount
   useEffect(() => {
     return () => {
@@ -144,6 +172,45 @@ export default function Widget({ widget }: WidgetProps) {
           <span className="text-sm font-medium">{widget.title}</span>
         </div>
         <div className="flex items-center gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <MoreVertical className="h-3 w-3" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <Dialog open={isUpdateDialogOpen} onOpenChange={setIsUpdateDialogOpen}>
+                <DialogTrigger asChild>
+                  <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
+                    Update Widget
+                  </DropdownMenuItem>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Update Widget</DialogTitle>
+                  </DialogHeader>
+                  <div className="grid gap-4 py-4">
+                    <div className="grid gap-2">
+                      <Input
+                        placeholder="Describe the changes you want to make..."
+                        value={updateCommand}
+                        onChange={(e) => setUpdateCommand(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            handleUpdate();
+                          }
+                        }}
+                      />
+                    </div>
+                    <Button onClick={handleUpdate}>Update</Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <button
             onClick={toggleExpand}
             className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"

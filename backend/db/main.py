@@ -63,3 +63,14 @@ def update_widget_in_db(
             return widgets[i]
 
     raise HTTPException(status_code=404, detail="Widget not found")
+
+
+# Function to delete a widget from the database
+def delete_widget_from_db(widget_id: str) -> None:
+    widgets = read_widgets_from_db()
+    for i, widget in enumerate(widgets):
+        if widget["id"] == widget_id:
+            widgets.pop(i)
+            write_widgets_to_db(widgets)
+            return
+    raise HTTPException(status_code=404, detail="Widget not found")
