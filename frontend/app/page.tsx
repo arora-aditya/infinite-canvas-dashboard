@@ -6,7 +6,7 @@ import CommandInput from "@/components/CommandInput"
 import { CanvasProvider } from "@/hooks/useCanvas"
 
 export default function Home() {
-  const [showCommandInput, setShowCommandInput] = useState(true)
+  const [showCommandInput, setShowCommandInput] = useState(false)
 
   return (
     <CanvasProvider>
