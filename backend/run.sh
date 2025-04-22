@@ -15,4 +15,4 @@ source venv/bin/activate
 
 # Run the server
 echo "Starting the backend server..."
-python -m uvicorn app:app --reload --host 0.0.0.0 --port 8000 
+python3 -m uvicorn app:app --reload --host 0.0.0.0 --port 8000 

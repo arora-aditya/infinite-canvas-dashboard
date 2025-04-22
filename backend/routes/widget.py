@@ -57,11 +57,11 @@ with open(TEMPLATE_PATH, "r") as f:
 
 CREATE_WIDGET_PROMPT_TEMPLATE = os.getenv("INIT_PROMPT_TEMPLATE")
 UPDATE_WIDGET_PROMPT_TEMPLATE = os.getenv("UPDATE_PROMPT_TEMPLATE")
-
+DESIGN_GUIDELINES = os.getenv("DESIGN_GUIDELINES")
 
 logger.info(f"CREATE_WIDGET_PROMPT_TEMPLATE: {CREATE_WIDGET_PROMPT_TEMPLATE}")
 logger.info(f"UPDATE_WIDGET_PROMPT_TEMPLATE: {UPDATE_WIDGET_PROMPT_TEMPLATE}")
-
+logger.info(f"DESIGN_GUIDELINES: {DESIGN_GUIDELINES}")
 
 class Position(BaseModel):
     x: int
@@ -194,6 +194,7 @@ async def generate_widget(request: WidgetRequest):
         # Format the prompt with the command and widget details
         formatted_prompt = formatted_prompt.format(
             systemMessage=SYSTEM_MESSAGE,
+            designGuidelines=DESIGN_GUIDELINES,
             command=request.command,
             width=size["width"],
             height=size["height"],
@@ -321,6 +322,7 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
                     if previous_prompts
                     else "None"
                 ),
+                designGuidelines=DESIGN_GUIDELINES,
             )
 
             # Call the OpenAI API

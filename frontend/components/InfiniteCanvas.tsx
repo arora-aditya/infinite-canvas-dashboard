@@ -110,17 +110,15 @@ export default function InfiniteCanvas() {
       {/* Canvas background with grid */}
       <div
         ref={backgroundRef}
-        className="canvas-background absolute inset-0 bg-grid-pattern"
+        className="canvas-background absolute inset-0"
         style={{
-          backgroundSize: `${40 * scale}px ${40 * scale}px`,
+          backgroundImage: `radial-gradient(circle, #e5e7eb 1px, transparent 1px)`,
+          backgroundSize: `${Math.max(8, Math.min(16, 12 / scale))}px ${Math.max(8, Math.min(16, 12 / scale))}px`,
           transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
           transformOrigin: "0 0",
           willChange: "transform",
         }}
       >
-        {/* Origin marker */}
-        <div className="absolute left-0 top-0 h-4 w-4 rounded-full bg-primary opacity-50" />
-
         {/* Render zones */}
         {zones.map((zone) => (
           <Zone key={zone.id} zone={zone} />

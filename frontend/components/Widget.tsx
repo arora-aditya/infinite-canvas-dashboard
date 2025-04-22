@@ -145,12 +145,14 @@ export default function Widget({ widget }: WidgetProps) {
   return (
     <div
       ref={widgetRef}
-      className={`absolute rounded-lg bg-white shadow-md dark:bg-slate-800 ${isDragging ? "cursor-grabbing opacity-80 select-none" : ""} ${widget.zoneId ? "border-l-4" : ""}`}
+      className={`absolute rounded-[14px] bg-white dark:bg-slate-800 shadow-sm hover:shadow-md transition-shadow duration-200 ${isDragging ? "cursor-grabbing opacity-80 select-none" : ""} ${widget.zoneId ? "border-l-2" : ""} group overflow-hidden`}
       style={{
         left: `${widget.position.x}px`,
         top: `${widget.position.y}px`,
-        width: `${widget.size.width}px`,
-        height: `${widget.size.height}px`,
+        width: widget.size.width ? `${widget.size.width}px` : 'auto',
+        height: widget.size.height ? `${widget.size.height}px` : 'auto',
+        minWidth: '200px',
+        minHeight: '150px',
         borderLeftColor: widget.zoneId ? getZoneColor(widget.zoneId) : "transparent",
         zIndex: isDragging ? 100 : 10,
         userSelect: isDragging ? "none" : "auto",
@@ -161,18 +163,18 @@ export default function Widget({ widget }: WidgetProps) {
     >
       {/* Widget header */}
       <div
-        className="flex h-8 cursor-grab items-center justify-between rounded-t-lg bg-slate-100 px-3 dark:bg-slate-700 select-none"
+        className="flex h-8 cursor-grab items-center justify-between rounded-t-sm bg-slate-50 px-3 dark:bg-slate-700 select-none opacity-0 group-hover:opacity-100 transition-opacity duration-200"
         onMouseDown={handleDragStart}
       >
-        <div className="flex items-center gap-2">
-          <Grip className="h-3 w-3 text-slate-500" />
-          <span className="text-sm font-medium">{widget.title}</span>
+        <div className="flex items-center gap-2 min-w-0">
+          <Grip className="h-3 w-3 text-slate-500 flex-shrink-0" />
+          <span className="text-[1rem] font-medium truncate">{widget.title}</span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 flex-shrink-0">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
+                className="rounded-sm p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
                 onClick={(e) => e.stopPropagation()}
               >
                 <MoreVertical className="h-3 w-3" />
@@ -210,13 +212,13 @@ export default function Widget({ widget }: WidgetProps) {
           </DropdownMenu>
           <button
             onClick={toggleExpand}
-            className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
+            className="rounded-sm p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
           >
             {isExpanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
           </button>
           <button
             onClick={handleRemove}
-            className="rounded p-1 text-slate-500 hover:bg-red-100 hover:text-red-500 dark:hover:bg-red-900/30 dark:hover:text-red-400"
+            className="rounded-sm p-1 text-slate-500 hover:bg-red-100 hover:text-red-500 dark:hover:bg-red-900/30 dark:hover:text-red-400"
           >
             <X className="h-3 w-3" />
           </button>

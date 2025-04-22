@@ -39,15 +39,15 @@ export default function CommandInput({ onToggle }: CommandInputProps) {
   }
 
   return (
-    <div className="fixed left-1/2 top-6 z-50 w-full max-w-xl -translate-x-1/2 rounded-lg bg-white p-4 shadow-lg dark:bg-slate-800">
+    <div className="fixed left-1/2 top-6 z-50 w-full max-w-xl -translate-x-1/2 rounded-lg border border-slate-200 bg-white p-6 shadow-lg dark:border-slate-800 dark:bg-slate-800">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-medium">Command Center</h2>
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-50">Command Center</h2>
         <Button variant="ghost" size="icon" onClick={onToggle} aria-label="Close command input">
-          <X className="h-5 w-5" />
+          <X className="h-5 w-5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-50" />
         </Button>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-2">
+      <form onSubmit={handleSubmit} className="mt-4">
         <div className="flex gap-2">
           <Input
             value={command}
@@ -62,7 +62,7 @@ export default function CommandInput({ onToggle }: CommandInputProps) {
         </div>
       </form>
 
-      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+      <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
         Try: "Add a clock widget", "Show me a weather widget for Tokyo", or "Create a todo list"
       </p>
     </div>
