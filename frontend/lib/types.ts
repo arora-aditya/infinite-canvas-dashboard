@@ -17,6 +17,7 @@ export interface WidgetType {
   }
   data?: any
   zoneId?: string
+  command?: string  // For AI-based updates
 }
 
 // Zone types

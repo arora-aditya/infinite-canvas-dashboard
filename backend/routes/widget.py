@@ -105,7 +105,7 @@ class WidgetUpdateRequest(BaseModel):
 
 # Create router
 router = APIRouter()
-model = OpenAI(model_name="gpt-4.1-nano", temperature=0.2)
+model = OpenAI(model_name=os.getenv("OPENAI_MODEL", "gpt-4.1-nano"), temperature=0.2)
 
 
 @router.get("", response_model=List[WidgetResponse])
@@ -258,7 +258,12 @@ async def generate_widget(request: WidgetRequest):
             "title": title,
             "position": position,
             "size": size,
-            "data": {"code": widget_code},
+            "data": {
+                "code": widget_code,
+                "prompts": [
+                    request.command
+                ],  # Store the original command as the first prompt
+            },
             "zone_id": None,
         }
 
@@ -300,14 +305,22 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
             # Initialize the OpenAI model
             logger.debug("Initializing OpenAI model for widget update")
 
+            # Get previous prompts or initialize an empty array
+            previous_prompts = widget.get("data", {}).get("prompts", [])
+
             # Create a prompt for updating the widget
             update_prompt = PromptTemplate.from_template(UPDATE_WIDGET_PROMPT_TEMPLATE)
 
-            # Format the prompt with the current widget details
+            # Format the prompt with the current widget details and previous prompts
             formatted_prompt = update_prompt.format(
                 title=widget.get("title", "Unknown Widget"),
                 current_code=widget.get("data", {}).get("code", ""),
                 command=request.command,
+                previous_prompts=(
+                    "\n".join([f"- {prompt}" for prompt in previous_prompts])
+                    if previous_prompts
+                    else "None"
+                ),
             )
 
             # Call the OpenAI API
@@ -343,8 +356,12 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
                     }};
                     """
 
-            # Update the widget data with the new code
-            request.data = {"code": updated_code}
+            # Update the widget data with the new code and add the new prompt
+            request.data = {
+                "code": updated_code,
+                "prompts": previous_prompts
+                + [request.command],  # Add the new prompt to the list
+            }
 
         # Prepare the update data
         update_data = {}

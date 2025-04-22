@@ -125,10 +125,7 @@ export default function Widget({ widget }: WidgetProps) {
     try {
       await updateWidget({
         ...widget,
-        data: {
-          ...widget.data,
-          command: updateCommand
-        }
+        command: updateCommand  // Pass the command directly in the widget object
       });
       setIsUpdateDialogOpen(false);
       setUpdateCommand("");

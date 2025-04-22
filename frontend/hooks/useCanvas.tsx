@@ -97,8 +97,8 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       }
 
       // Check if there's a command for AI-based update
-      if (updatedWidget.data?.command) {
-        updateData.command = updatedWidget.data.command;
+      if (updatedWidget.command) {
+        updateData.command = updatedWidget.command;
       }
 
       // Only make API call if there are actual changes to send
