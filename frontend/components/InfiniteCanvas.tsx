@@ -72,9 +72,32 @@ export default function InfiniteCanvas() {
   // Handle zoom with mouse wheel
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault()
-    const delta = e.deltaY > 0 ? -0.1 : 0.1
-    const newScale = Math.min(Math.max(scale + delta, 0.5), 2)
+    e.stopPropagation()
+    
+    // Calculate zoom factor based on wheel delta
+    const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1
+    const newScale = Math.min(Math.max(scale * zoomFactor, 0.5), 2)
+    
+    // Calculate mouse position relative to canvas
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect) return
+    
+    // Get mouse position relative to the canvas
+    const mouseX = e.clientX - rect.left
+    const mouseY = e.clientY - rect.top
+    
+    // Calculate the position in canvas coordinates (accounting for current scale and position)
+    const canvasX = (mouseX - position.x) / scale
+    const canvasY = (mouseY - position.y) / scale
+    
+    // Calculate new position to keep the cursor point fixed
+    const newPosition = {
+      x: mouseX - canvasX * newScale,
+      y: mouseY - canvasY * newScale
+    }
+    
     setScale(newScale)
+    setPosition(newPosition)
   }
 
   // Cleanup event listeners on unmount

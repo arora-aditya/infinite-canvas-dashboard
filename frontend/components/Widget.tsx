@@ -202,7 +202,7 @@ export default function Widget({ widget }: WidgetProps) {
       </div>
 
       {/* Widget content */}
-      <div className="h-[calc(100%-2rem)] overflow-auto p-3">
+      <div className="h-[calc(100%-2rem)] overflow-hidden p-3">
         {isUpdating ? (
           <div className="h-full w-full relative overflow-hidden">
             <style jsx>{`
