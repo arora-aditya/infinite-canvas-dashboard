@@ -2,7 +2,8 @@ import json
 import os
 import traceback
 import uuid
-from typing import Any, Dict, List, Optional
+import math
+from typing import Any, Dict, List, Optional, Tuple
 
 from ai.openai import OpenAI
 from db.main import (
@@ -22,6 +23,41 @@ from pydantic import BaseModel, Field
 # Load environment variables
 load_dotenv()
 
+# Grid system constants
+GRID_CELL_SIZE = 200  # Size of each grid cell in pixels
+WIDGET_SPACING = 24  # Spacing between widgets in pixels
+MIN_CONTENT_WIDTH = 200  # Minimum width for widget content
+MIN_CONTENT_HEIGHT = 150  # Minimum height for widget content
+ALLOWED_SIZES = {
+    "1x1": {"width": GRID_CELL_SIZE, "height": GRID_CELL_SIZE},
+    "1x2": {"width": GRID_CELL_SIZE, "height": GRID_CELL_SIZE * 2},
+    "2x1": {"width": GRID_CELL_SIZE * 2, "height": GRID_CELL_SIZE},
+    "2x2": {"width": GRID_CELL_SIZE * 2, "height": GRID_CELL_SIZE * 2},
+}
+
+def snap_to_grid(position: Dict[str, float]) -> Dict[str, float]:
+    """Snap a position to the nearest grid point with spacing."""
+    # Calculate the grid position
+    grid_x = round(position["x"] / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
+    grid_y = round(position["y"] / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
+    
+    return {
+        "x": grid_x,
+        "y": grid_y,
+    }
+
+def calculate_minimum_size(content_width: int, content_height: int) -> Dict[str, float]:
+    """Calculate the minimum grid size needed to fit the content."""
+    # Calculate minimum grid units needed
+    min_width_units = max(1, math.ceil(content_width / GRID_CELL_SIZE))
+    min_height_units = max(1, math.ceil(content_height / GRID_CELL_SIZE))
+    
+    # Clamp to allowed sizes
+    width_units = min(2, min_width_units)
+    height_units = min(2, min_height_units)
+    
+    size_key = f"{width_units}x{height_units}"
+    return ALLOWED_SIZES[size_key]
 
 # Define the output parser for widget generation
 class WidgetGenerationOutput(BaseModel):
@@ -73,11 +109,16 @@ class WidgetRequest(BaseModel):
     command: str
     canvas_position: Position
     window_size: Optional[Dict[str, int]] = None
+    preferred_size: Optional[str] = Field(
+        None,
+        description="Preferred widget size in the format 'WxH' where W and H are 1 or 2",
+        pattern="^[12]x[12]$"
+    )
 
 
 class Size(BaseModel):
-    width: int
-    height: int
+    width: float
+    height: float
 
 
 class WidgetResponse(BaseModel):
@@ -177,13 +218,19 @@ async def generate_widget(request: WidgetRequest):
             request.window_size.get("height", 800) if request.window_size else 800
         )
 
-        position = {
+        # Calculate initial position and snap to grid
+        initial_position = {
             "x": request.canvas_position.x + window_width / 2 - 100,
             "y": request.canvas_position.y + window_height / 2 - 75,
         }
+        position = snap_to_grid(initial_position)
 
-        # Default size
-        size = {"width": 250, "height": 200}
+        # Determine widget size based on preferred size or content requirements
+        if request.preferred_size and request.preferred_size in ALLOWED_SIZES:
+            size = ALLOWED_SIZES[request.preferred_size]
+        else:
+            # Use minimum content size as default
+            size = calculate_minimum_size(MIN_CONTENT_WIDTH, MIN_CONTENT_HEIGHT)
 
         # Determine widget type and data based on command
         widget_type = "custom"
@@ -369,10 +416,16 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
         update_data = {}
 
         if request.position:
-            update_data["position"] = request.position.dict()
+            # Snap position to grid with spacing
+            update_data["position"] = snap_to_grid(request.position.dict())
 
         if request.size:
-            update_data["size"] = request.size.dict()
+            # Ensure size meets minimum content requirements
+            min_size = calculate_minimum_size(
+                max(MIN_CONTENT_WIDTH, request.size.width),
+                max(MIN_CONTENT_HEIGHT, request.size.height)
+            )
+            update_data["size"] = min_size
 
         if request.title:
             update_data["title"] = request.title

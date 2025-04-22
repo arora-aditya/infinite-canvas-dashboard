@@ -7,6 +7,16 @@ import { useCanvas } from "@/hooks/useCanvas"
 import Widget from "@/components/Widget"
 import Zone from "@/components/Zone"
 
+// Grid system constants
+const GRID_CELL_SIZE = 200; // Size of each grid cell in pixels
+const WIDGET_SPACING = 24; // Spacing between widgets in pixels
+const ALLOWED_SIZES = {
+  "1x1": { width: GRID_CELL_SIZE, height: GRID_CELL_SIZE },
+  "1x2": { width: GRID_CELL_SIZE, height: GRID_CELL_SIZE * 2 },
+  "2x1": { width: GRID_CELL_SIZE * 2, height: GRID_CELL_SIZE },
+  "2x2": { width: GRID_CELL_SIZE * 2, height: GRID_CELL_SIZE * 2 },
+};
+
 export default function InfiniteCanvas() {
   const canvasRef = useRef<HTMLDivElement>(null)
   const { widgets, zones, position, scale, setPosition, setScale } = useCanvas()
@@ -15,6 +25,8 @@ export default function InfiniteCanvas() {
   const canvasStartPosRef = useRef({ x: 0, y: 0 })
   const isDraggingRef = useRef(false)
   const backgroundRef = useRef<HTMLDivElement>(null)
+  const [dragPosition, setDragPosition] = useState<{ x: number; y: number } | null>(null)
+  const [draggedWidget, setDraggedWidget] = useState<{ width: number; height: number } | null>(null)
 
   // Handle canvas dragging
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -57,7 +69,7 @@ export default function InfiniteCanvas() {
       y: canvasStartPosRef.current.y + dy,
     }
 
-    // Update React state with final position
+    // Update canvas position
     setPosition(finalPosition)
 
     // Reset dragging state
@@ -69,44 +81,17 @@ export default function InfiniteCanvas() {
     document.removeEventListener('mouseup', handleDocumentMouseUp)
   }
 
-  // Handle zoom with mouse wheel
+  // Handle mouse wheel for zooming
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault()
-    e.stopPropagation()
-    
-    // Calculate zoom factor based on wheel delta
-    const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1
-    const newScale = Math.min(Math.max(scale * zoomFactor, 0.5), 2)
-    
-    // Calculate mouse position relative to canvas
-    const rect = canvasRef.current?.getBoundingClientRect()
-    if (!rect) return
-    
-    // Get mouse position relative to the canvas
-    const mouseX = e.clientX - rect.left
-    const mouseY = e.clientY - rect.top
-    
-    // Calculate the position in canvas coordinates (accounting for current scale and position)
-    const canvasX = (mouseX - position.x) / scale
-    const canvasY = (mouseY - position.y) / scale
-    
-    // Calculate new position to keep the cursor point fixed
-    const newPosition = {
-      x: mouseX - canvasX * newScale,
-      y: mouseY - canvasY * newScale
-    }
-    
-    setScale(newScale)
-    setPosition(newPosition)
-  }
 
-  // Cleanup event listeners on unmount
-  useEffect(() => {
-    return () => {
-      document.removeEventListener('mousemove', handleDocumentMouseMove)
-      document.removeEventListener('mouseup', handleDocumentMouseUp)
-    }
-  }, [])
+    // Calculate new scale
+    const delta = e.deltaY * -0.001
+    const newScale = Math.max(0.1, Math.min(2, scale + delta))
+
+    // Update scale
+    setScale(newScale)
+  }
 
   // Handle mouse leave
   useEffect(() => {
@@ -122,6 +107,56 @@ export default function InfiniteCanvas() {
     }
   }, [])
 
+  // Listen for widget drag events
+  useEffect(() => {
+    const handleWidgetDragStart = (e: CustomEvent) => {
+      setDraggedWidget(e.detail.size)
+    }
+
+    const handleWidgetDragMove = (e: CustomEvent) => {
+      setDragPosition(e.detail.position)
+    }
+
+    const handleWidgetDragEnd = () => {
+      setDragPosition(null)
+      setDraggedWidget(null)
+    }
+
+    window.addEventListener('widget-drag-start', handleWidgetDragStart as EventListener)
+    window.addEventListener('widget-drag-move', handleWidgetDragMove as EventListener)
+    window.addEventListener('widget-drag-end', handleWidgetDragEnd as EventListener)
+
+    return () => {
+      window.removeEventListener('widget-drag-start', handleWidgetDragStart as EventListener)
+      window.removeEventListener('widget-drag-move', handleWidgetDragMove as EventListener)
+      window.removeEventListener('widget-drag-end', handleWidgetDragEnd as EventListener)
+    }
+  }, [])
+
+  // Calculate grid cells that would be occupied by the dragged widget
+  const getOccupiedCells = () => {
+    if (!dragPosition || !draggedWidget) return []
+
+    const cells = []
+    const widthUnits = Math.ceil(draggedWidget.width / GRID_CELL_SIZE)
+    const heightUnits = Math.ceil(draggedWidget.height / GRID_CELL_SIZE)
+
+    // Snap to grid with spacing
+    const gridX = Math.round(dragPosition.x / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
+    const gridY = Math.round(dragPosition.y / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
+
+    for (let x = 0; x < widthUnits; x++) {
+      for (let y = 0; y < heightUnits; y++) {
+        cells.push({
+          x: gridX + x * (GRID_CELL_SIZE + WIDGET_SPACING),
+          y: gridY + y * (GRID_CELL_SIZE + WIDGET_SPACING),
+        })
+      }
+    }
+
+    return cells
+  }
+
   return (
     <div
       ref={canvasRef}
@@ -130,18 +165,53 @@ export default function InfiniteCanvas() {
       onWheel={handleWheel}
       style={{ cursor: isDragging ? "grabbing" : "grab" }}
     >
-      {/* Canvas background with grid */}
+      {/* Canvas background with dotted grid */}
       <div
         ref={backgroundRef}
         className="canvas-background absolute inset-0"
         style={{
-          backgroundImage: `radial-gradient(circle, #e5e7eb 1px, transparent 1px)`,
-          backgroundSize: `${Math.max(8, Math.min(16, 12 / scale))}px ${Math.max(8, Math.min(16, 12 / scale))}px`,
+          backgroundImage: `
+            radial-gradient(circle, #e5e7eb 1px, transparent 1px),
+            radial-gradient(circle, #e5e7eb 1px, transparent 1px)
+          `,
+          backgroundSize: `${GRID_CELL_SIZE + WIDGET_SPACING}px ${GRID_CELL_SIZE + WIDGET_SPACING}px`,
+          backgroundPosition: `0 0`,
           transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
           transformOrigin: "0 0",
           willChange: "transform",
         }}
       >
+        {/* Grid overlay for widget placement */}
+        {dragPosition && draggedWidget && (
+          <div className="absolute inset-0 pointer-events-none">
+            {/* Solid grid lines for drag preview */}
+            <div
+              className="absolute inset-0"
+              style={{
+                backgroundImage: `
+                  linear-gradient(to right, #e5e7eb 1px, transparent 1px),
+                  linear-gradient(to bottom, #e5e7eb 1px, transparent 1px)
+                `,
+                backgroundSize: `${GRID_CELL_SIZE + WIDGET_SPACING}px ${GRID_CELL_SIZE + WIDGET_SPACING}px`,
+                opacity: 0.5,
+              }}
+            />
+            {/* Widget placement preview */}
+            {getOccupiedCells().map((cell, index) => (
+              <div
+                key={index}
+                className="absolute bg-blue-100/30 dark:bg-blue-900/30 border-2 border-blue-200 dark:border-blue-800 rounded-lg"
+                style={{
+                  left: `${cell.x}px`,
+                  top: `${cell.y}px`,
+                  width: `${GRID_CELL_SIZE}px`,
+                  height: `${GRID_CELL_SIZE}px`,
+                }}
+              />
+            ))}
+          </div>
+        )}
+
         {/* Render zones */}
         {zones.map((zone) => (
           <Zone key={zone.id} zone={zone} />

@@ -13,6 +13,12 @@ interface WidgetProps {
   widget: WidgetType
 }
 
+// Grid system constants
+const GRID_CELL_SIZE = 200;
+const WIDGET_SPACING = 24;
+const MIN_CONTENT_WIDTH = 200;
+const MIN_CONTENT_HEIGHT = 150;
+
 export default function Widget({ widget }: WidgetProps) {
   const { updateWidget, removeWidget } = useCanvas()
   const [isDragging, setIsDragging] = useState(false)
@@ -49,6 +55,13 @@ export default function Widget({ widget }: WidgetProps) {
 
     // Add a class for dragging state
     widgetRef.current.classList.add('dragging')
+
+    // Emit drag start event
+    window.dispatchEvent(new CustomEvent('widget-drag-start', {
+      detail: {
+        size: widget.size
+      }
+    }))
 
     // Add event listeners to document for mouse move and up
     document.addEventListener('mousemove', handleDocumentMouseMove)
@@ -102,6 +115,16 @@ export default function Widget({ widget }: WidgetProps) {
     // Update transform values
     transformRef.current = { x: dx, y: dy }
 
+    // Emit drag move event
+    window.dispatchEvent(new CustomEvent('widget-drag-move', {
+      detail: {
+        position: {
+          x: widgetStartPosRef.current.x + dx,
+          y: widgetStartPosRef.current.y + dy
+        }
+      }
+    }))
+
     // Apply transform using requestAnimationFrame
     updateTransform()
   }
@@ -128,6 +151,9 @@ export default function Widget({ widget }: WidgetProps) {
 
     transformRef.current = { x: 0, y: 0 }
     widgetRef.current.classList.remove('dragging')
+
+    // Emit drag end event
+    window.dispatchEvent(new CustomEvent('widget-drag-end'))
 
     // Reset dragging state
     isDraggingRef.current = false
@@ -168,6 +194,9 @@ export default function Widget({ widget }: WidgetProps) {
     transformRef.current = { x: 0, y: 0 }
     widgetRef.current.style.transform = 'translate3d(0, 0, 0)'
     widgetRef.current.classList.remove('dragging')
+
+    // Emit drag end event
+    window.dispatchEvent(new CustomEvent('widget-drag-end'))
 
     // Update widget position in canvas
     updateWidget({
@@ -237,6 +266,60 @@ export default function Widget({ widget }: WidgetProps) {
     return () => clearInterval(interval);
   }, [isUpdating]);
 
+  // Calculate minimum size based on content
+  const calculateContentSize = () => {
+    if (!widgetRef.current) return widget.size;
+
+    const content = widgetRef.current.querySelector('.widget-content');
+    if (!content) return widget.size;
+
+    // Get the content's natural size
+    const contentWidth = Math.max(MIN_CONTENT_WIDTH, content.scrollWidth);
+    const contentHeight = Math.max(MIN_CONTENT_HEIGHT, content.scrollHeight);
+
+    // Calculate minimum grid units needed
+    const widthUnits = Math.ceil(contentWidth / GRID_CELL_SIZE);
+    const heightUnits = Math.ceil(contentHeight / GRID_CELL_SIZE);
+
+    // Clamp to allowed sizes
+    const finalWidthUnits = Math.min(2, widthUnits);
+    const finalHeightUnits = Math.min(2, heightUnits);
+
+    return {
+      width: finalWidthUnits * GRID_CELL_SIZE,
+      height: finalHeightUnits * GRID_CELL_SIZE
+    };
+  };
+
+  // Update widget size when content changes
+  useEffect(() => {
+    const updateSize = async () => {
+      const newSize = calculateContentSize();
+      if (newSize.width !== widget.size.width || newSize.height !== widget.size.height) {
+        await updateWidget({
+          ...widget,
+          size: newSize
+        });
+      }
+    };
+
+    // Use ResizeObserver to detect content size changes
+    const resizeObserver = new ResizeObserver(() => {
+      updateSize();
+    });
+
+    if (widgetRef.current) {
+      const content = widgetRef.current.querySelector('.widget-content');
+      if (content) {
+        resizeObserver.observe(content);
+      }
+    }
+
+    return () => {
+      resizeObserver.disconnect();
+    };
+  }, [widget, updateWidget]);
+
   // Cleanup event listeners and animation frames on unmount
   useEffect(() => {
     // Define a cleanup function that removes all event listeners
@@ -264,10 +347,8 @@ export default function Widget({ widget }: WidgetProps) {
       style={{
         left: `${position.x}px`,
         top: `${position.y}px`,
-        width: widget.size.width ? `${widget.size.width}px` : 'auto',
-        height: widget.size.height ? `${widget.size.height}px` : 'auto',
-        minWidth: '200px',
-        minHeight: '150px',
+        width: `${widget.size.width}px`,
+        height: `${widget.size.height}px`,
         borderLeftColor: widget.zoneId ? getZoneColor(widget.zoneId) : "transparent",
         zIndex: isDragging ? 100 : 10,
         userSelect: isDragging ? "none" : "auto",
@@ -329,7 +410,7 @@ export default function Widget({ widget }: WidgetProps) {
       </div>
 
       {/* Widget content */}
-      <div className="h-[calc(100%-2rem)] overflow-hidden p-3">
+      <div className="widget-content h-[calc(100%-2rem)] overflow-hidden p-3">
         {isUpdating ? (
           <div className="h-full w-full relative overflow-hidden">
             <style jsx>{`
