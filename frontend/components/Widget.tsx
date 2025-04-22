@@ -20,12 +20,19 @@ export default function Widget({ widget }: WidgetProps) {
   const [updateCommand, setUpdateCommand] = useState("")
   const [isUpdating, setIsUpdating] = useState(false)
   const [loadingMessage, setLoadingMessage] = useState("working on it...")
+  const [position, setPosition] = useState(widget.position)
   const widgetRef = useRef<HTMLDivElement>(null)
   const dragStartPosRef = useRef({ x: 0, y: 0 })
   const widgetStartPosRef = useRef({ x: 0, y: 0 })
   const isDraggingRef = useRef(false)
+  const transformRef = useRef({ x: 0, y: 0 })
+  const animationFrameRef = useRef<number | null>(null)
 
-  // Handle widget dragging
+  // Update local position when widget position changes
+  useEffect(() => {
+    setPosition(widget.position)
+  }, [widget.position])
+
   const handleDragStart = (e: React.MouseEvent) => {
     e.stopPropagation()
     e.preventDefault()
@@ -37,7 +44,8 @@ export default function Widget({ widget }: WidgetProps) {
 
     // Store initial positions
     dragStartPosRef.current = { x: e.clientX, y: e.clientY }
-    widgetStartPosRef.current = { x: widget.position.x, y: widget.position.y }
+    widgetStartPosRef.current = position
+    transformRef.current = { x: 0, y: 0 }
 
     // Add a class for dragging state
     widgetRef.current.classList.add('dragging')
@@ -45,21 +53,104 @@ export default function Widget({ widget }: WidgetProps) {
     // Add event listeners to document for mouse move and up
     document.addEventListener('mousemove', handleDocumentMouseMove)
     document.addEventListener('mouseup', handleDocumentMouseUp)
+    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('click', handleDocumentClick)
+  }
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && isDraggingRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelDrag();
+    }
+  }
+
+  const handleDocumentClick = (e: MouseEvent) => {
+    // Only cancel if clicking outside the widget
+    if (isDraggingRef.current && widgetRef.current && !widgetRef.current.contains(e.target as Node)) {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelDrag();
+    }
+  }
+
+  const updateTransform = () => {
+    if (!widgetRef.current || !isDraggingRef.current) return
+
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current)
+    }
+
+    animationFrameRef.current = requestAnimationFrame(() => {
+      if (widgetRef.current && isDraggingRef.current) {
+        const { x, y } = transformRef.current
+        widgetRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`
+      }
+    })
   }
 
   const handleDocumentMouseMove = (e: MouseEvent) => {
     if (!isDraggingRef.current || !widgetRef.current) return
 
+    e.preventDefault()
+    e.stopPropagation()
+
     // Calculate the distance moved
     const dx = e.clientX - dragStartPosRef.current.x
     const dy = e.clientY - dragStartPosRef.current.y
 
-    // Apply transform directly to the DOM element
-    widgetRef.current.style.transform = `translate(${dx}px, ${dy}px)`
+    // Update transform values
+    transformRef.current = { x: dx, y: dy }
+
+    // Apply transform using requestAnimationFrame
+    updateTransform()
+  }
+
+  const cancelDrag = () => {
+    if (!isDraggingRef.current || !widgetRef.current) return
+
+    // Cancel any pending animation frame
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current)
+      animationFrameRef.current = null
+    }
+
+    // Reset transform with a transition
+    widgetRef.current.style.transition = 'transform 0.2s ease-out'
+    widgetRef.current.style.transform = 'translate3d(0, 0, 0)'
+
+    // Reset the transition after it completes
+    setTimeout(() => {
+      if (widgetRef.current) {
+        widgetRef.current.style.transition = ''
+      }
+    }, 200)
+
+    transformRef.current = { x: 0, y: 0 }
+    widgetRef.current.classList.remove('dragging')
+
+    // Reset dragging state
+    isDraggingRef.current = false
+    setIsDragging(false)
+
+    // Remove event listeners
+    document.removeEventListener('mousemove', handleDocumentMouseMove)
+    document.removeEventListener('mouseup', handleDocumentMouseUp)
+    document.removeEventListener('keydown', handleKeyDown)
+    document.removeEventListener('click', handleDocumentClick)
   }
 
   const handleDocumentMouseUp = (e: MouseEvent) => {
     if (!isDraggingRef.current || !widgetRef.current) return
+
+    e.preventDefault()
+    e.stopPropagation()
+
+    // Cancel any pending animation frame
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current)
+      animationFrameRef.current = null
+    }
 
     // Calculate final position
     const dx = e.clientX - dragStartPosRef.current.x
@@ -70,11 +161,15 @@ export default function Widget({ widget }: WidgetProps) {
       y: widgetStartPosRef.current.y + dy,
     }
 
-    // Reset transform
-    widgetRef.current.style.transform = 'translate(0, 0)'
+    // Update local position state immediately
+    setPosition(finalPosition)
+
+    // Reset transform without transition for instant update
+    transformRef.current = { x: 0, y: 0 }
+    widgetRef.current.style.transform = 'translate3d(0, 0, 0)'
     widgetRef.current.classList.remove('dragging')
 
-    // Update React state with final position
+    // Update widget position in canvas
     updateWidget({
       ...widget,
       position: finalPosition,
@@ -87,6 +182,8 @@ export default function Widget({ widget }: WidgetProps) {
     // Remove event listeners
     document.removeEventListener('mousemove', handleDocumentMouseMove)
     document.removeEventListener('mouseup', handleDocumentMouseUp)
+    document.removeEventListener('keydown', handleKeyDown)
+    document.removeEventListener('click', handleDocumentClick)
   }
 
   // Handle widget update
@@ -130,21 +227,33 @@ export default function Widget({ widget }: WidgetProps) {
     return () => clearInterval(interval);
   }, [isUpdating]);
 
-  // Cleanup event listeners on unmount
+  // Cleanup event listeners and animation frames on unmount
   useEffect(() => {
-    return () => {
+    // Define a cleanup function that removes all event listeners
+    const cleanup = () => {
       document.removeEventListener('mousemove', handleDocumentMouseMove)
       document.removeEventListener('mouseup', handleDocumentMouseUp)
+      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('click', handleDocumentClick)
+
+      // Cancel any pending animation frame
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current)
+        animationFrameRef.current = null
+      }
     }
+
+    // Return the cleanup function
+    return cleanup
   }, [])
 
   return (
     <div
       ref={widgetRef}
-      className={`absolute rounded-[14px] bg-white dark:bg-slate-800 shadow-sm hover:shadow-md transition-shadow duration-200 ${isDragging ? "cursor-grabbing opacity-80 select-none" : ""} ${widget.zoneId ? "border-l-2" : ""} group overflow-hidden`}
+      className={`absolute rounded-[14px] bg-white dark:bg-slate-800 shadow-sm hover:shadow-md transition-shadow duration-200 ${isDragging ? "cursor-grabbing opacity-80 select-none will-change-transform" : ""} ${widget.zoneId ? "border-l-2" : ""} group overflow-hidden`}
       style={{
-        left: `${widget.position.x}px`,
-        top: `${widget.position.y}px`,
+        left: `${position.x}px`,
+        top: `${position.y}px`,
         width: widget.size.width ? `${widget.size.width}px` : 'auto',
         height: widget.size.height ? `${widget.size.height}px` : 'auto',
         minWidth: '200px',
@@ -152,8 +261,9 @@ export default function Widget({ widget }: WidgetProps) {
         borderLeftColor: widget.zoneId ? getZoneColor(widget.zoneId) : "transparent",
         zIndex: isDragging ? 100 : 10,
         userSelect: isDragging ? "none" : "auto",
-        willChange: "transform",
-        transform: "translate(0, 0)",
+        backfaceVisibility: 'hidden',
+        perspective: 1000,
+        transform: 'translate3d(0, 0, 0)',
       }}
       onMouseDown={handleDragStart}
     >
