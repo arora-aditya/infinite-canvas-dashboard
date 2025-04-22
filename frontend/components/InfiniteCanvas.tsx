@@ -1,11 +1,11 @@
 "use client"
 
 import type React from "react"
-
 import { useRef, useState, useEffect } from "react"
 import { useCanvas } from "@/hooks/useCanvas"
 import Widget from "@/components/Widget"
 import Zone from "@/components/Zone"
+import type { WidgetType } from "@/lib/types"
 
 // Grid system constants
 const GRID_CELL_SIZE = 200; // Size of each grid cell in pixels
@@ -17,9 +17,111 @@ const ALLOWED_SIZES = {
   "2x2": { width: GRID_CELL_SIZE * 2, height: GRID_CELL_SIZE * 2 },
 };
 
+// Helper function to check if two rectangles overlap
+function doRectanglesOverlap(rect1: { x: number; y: number; width: number; height: number }, 
+                           rect2: { x: number; y: number; width: number; height: number }): boolean {
+  return !(rect1.x + rect1.width <= rect2.x || 
+           rect2.x + rect2.width <= rect1.x || 
+           rect1.y + rect1.height <= rect2.y || 
+           rect2.y + rect2.height <= rect1.y);
+}
+
+// Helper function to find the nearest free position
+function findNearestFreePosition(
+  widgets: WidgetType[],
+  draggedWidget: { position: { x: number; y: number }; size: { width: number; height: number } },
+  currentWidgetId: string
+): { x: number; y: number } {
+  const { position, size } = draggedWidget;
+  const gridSize = GRID_CELL_SIZE + WIDGET_SPACING;
+  
+  // Create a bounding box for the dragged widget
+  const draggedRect = {
+    x: position.x,
+    y: position.y,
+    width: size.width,
+    height: size.height
+  };
+
+  // Check if the current position is free
+  const isCurrentPositionFree = !widgets.some(widget => {
+    if (widget.id === currentWidgetId) return false;
+    const widgetRect = {
+      x: widget.position.x,
+      y: widget.position.y,
+      width: widget.size.width,
+      height: widget.size.height
+    };
+    return doRectanglesOverlap(draggedRect, widgetRect);
+  });
+
+  if (isCurrentPositionFree) {
+    return position;
+  }
+
+  // If current position is not free, search for nearest free position
+  const maxSearchDistance = 5; // Maximum grid cells to search in each direction
+  let bestPosition = position;
+  let minDistance = Infinity;
+
+  // Search in a spiral pattern around the current position
+  for (let distance = 1; distance <= maxSearchDistance; distance++) {
+    for (let dx = -distance; dx <= distance; dx++) {
+      for (let dy = -distance; dy <= distance; dy++) {
+        // Skip positions we've already checked
+        if (Math.abs(dx) < distance && Math.abs(dy) < distance) continue;
+
+        const newX = Math.round(position.x / gridSize) * gridSize + dx * gridSize;
+        const newY = Math.round(position.y / gridSize) * gridSize + dy * gridSize;
+
+        // Create a new rectangle at the test position
+        const testRect = {
+          x: newX,
+          y: newY,
+          width: size.width,
+          height: size.height
+        };
+
+        // Check if this position is free
+        const isFree = !widgets.some(widget => {
+          if (widget.id === currentWidgetId) return false;
+          const widgetRect = {
+            x: widget.position.x,
+            y: widget.position.y,
+            width: widget.size.width,
+            height: widget.size.height
+          };
+          return doRectanglesOverlap(testRect, widgetRect);
+        });
+
+        if (isFree) {
+          // Calculate distance from original position
+          const distance = Math.sqrt(
+            Math.pow(newX - position.x, 2) + 
+            Math.pow(newY - position.y, 2)
+          );
+
+          if (distance < minDistance) {
+            minDistance = distance;
+            bestPosition = { x: newX, y: newY };
+          }
+        }
+      }
+    }
+
+    // If we found a free position, return it
+    if (minDistance < Infinity) {
+      return bestPosition;
+    }
+  }
+
+  // If no free position found, return the original position
+  return position;
+}
+
 export default function InfiniteCanvas() {
   const canvasRef = useRef<HTMLDivElement>(null)
-  const { widgets, zones, position, scale, setPosition, setScale } = useCanvas()
+  const { widgets, zones, position, scale, setPosition, setScale, updateWidget } = useCanvas()
   const [isDragging, setIsDragging] = useState(false)
   const dragStartPosRef = useRef({ x: 0, y: 0 })
   const canvasStartPosRef = useRef({ x: 0, y: 0 })
@@ -117,7 +219,25 @@ export default function InfiniteCanvas() {
       setDragPosition(e.detail.position)
     }
 
-    const handleWidgetDragEnd = () => {
+    const handleWidgetDragEnd = (e: CustomEvent) => {
+      const { widgetId, position } = e.detail;
+      
+      // Find the nearest free position
+      const nearestFreePosition = findNearestFreePosition(
+        widgets,
+        { position, size: draggedWidget! },
+        widgetId
+      );
+
+      // Update the widget position
+      const widget = widgets.find(w => w.id === widgetId);
+      if (widget) {
+        updateWidget({
+          ...widget,
+          position: nearestFreePosition
+        });
+      }
+
       setDragPosition(null)
       setDraggedWidget(null)
     }
@@ -131,7 +251,7 @@ export default function InfiniteCanvas() {
       window.removeEventListener('widget-drag-move', handleWidgetDragMove as EventListener)
       window.removeEventListener('widget-drag-end', handleWidgetDragEnd as EventListener)
     }
-  }, [])
+  }, [widgets, updateWidget])
 
   // Calculate grid cells that would be occupied by the dragged widget
   const getOccupiedCells = () => {
@@ -141,15 +261,15 @@ export default function InfiniteCanvas() {
     const widthUnits = Math.ceil(draggedWidget.width / GRID_CELL_SIZE)
     const heightUnits = Math.ceil(draggedWidget.height / GRID_CELL_SIZE)
 
-    // Snap to grid with spacing
-    const gridX = Math.round(dragPosition.x / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
-    const gridY = Math.round(dragPosition.y / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
+    // Calculate snapped position
+    const snappedX = Math.round(dragPosition.x / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
+    const snappedY = Math.round(dragPosition.y / (GRID_CELL_SIZE + WIDGET_SPACING)) * (GRID_CELL_SIZE + WIDGET_SPACING)
 
     for (let x = 0; x < widthUnits; x++) {
       for (let y = 0; y < heightUnits; y++) {
         cells.push({
-          x: gridX + x * (GRID_CELL_SIZE + WIDGET_SPACING),
-          y: gridY + y * (GRID_CELL_SIZE + WIDGET_SPACING),
+          x: snappedX + x * (GRID_CELL_SIZE + WIDGET_SPACING),
+          y: snappedY + y * (GRID_CELL_SIZE + WIDGET_SPACING),
         })
       }
     }
@@ -196,7 +316,8 @@ export default function InfiniteCanvas() {
                 opacity: 0.5,
               }}
             />
-            {/* Widget placement preview */}
+   
+            {/* Preview of where the widget will snap to */}
             {getOccupiedCells().map((cell, index) => (
               <div
                 key={index}

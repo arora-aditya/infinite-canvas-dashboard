@@ -416,8 +416,8 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
         update_data = {}
 
         if request.position:
-            # Snap position to grid with spacing
-            update_data["position"] = snap_to_grid(request.position.dict())
+            # Use the position directly without snapping
+            update_data["position"] = request.position.dict()
 
         if request.size:
             # Ensure size meets minimum content requirements

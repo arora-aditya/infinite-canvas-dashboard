@@ -59,7 +59,8 @@ export default function Widget({ widget }: WidgetProps) {
     // Emit drag start event
     window.dispatchEvent(new CustomEvent('widget-drag-start', {
       detail: {
-        size: widget.size
+        size: widget.size,
+        widgetId: widget.id
       }
     }))
 
@@ -115,13 +116,18 @@ export default function Widget({ widget }: WidgetProps) {
     // Update transform values
     transformRef.current = { x: dx, y: dy }
 
-    // Emit drag move event
+    // Calculate unsnapped position for preview
+    const previewPosition = {
+      x: widgetStartPosRef.current.x + dx,
+      y: widgetStartPosRef.current.y + dy,
+    }
+
+    // Emit drag move event with unsnapped position
     window.dispatchEvent(new CustomEvent('widget-drag-move', {
       detail: {
-        position: {
-          x: widgetStartPosRef.current.x + dx,
-          y: widgetStartPosRef.current.y + dy
-        }
+        position: previewPosition,
+        size: widget.size,
+        widgetId: widget.id
       }
     }))
 
@@ -187,22 +193,18 @@ export default function Widget({ widget }: WidgetProps) {
       y: widgetStartPosRef.current.y + dy,
     }
 
-    // Update local position state immediately
-    setPosition(finalPosition)
+    // Emit drag end event with final position
+    window.dispatchEvent(new CustomEvent('widget-drag-end', {
+      detail: {
+        position: finalPosition,
+        widgetId: widget.id
+      }
+    }))
 
     // Reset transform without transition for instant update
     transformRef.current = { x: 0, y: 0 }
     widgetRef.current.style.transform = 'translate3d(0, 0, 0)'
     widgetRef.current.classList.remove('dragging')
-
-    // Emit drag end event
-    window.dispatchEvent(new CustomEvent('widget-drag-end'))
-
-    // Update widget position in canvas
-    updateWidget({
-      ...widget,
-      position: finalPosition,
-    })
 
     // Reset dragging state
     isDraggingRef.current = false
@@ -410,9 +412,9 @@ export default function Widget({ widget }: WidgetProps) {
       </div>
 
       {/* Widget content */}
-      <div className="widget-content h-[calc(100%-2rem)] overflow-hidden p-3">
+      <div className="widget-content h-[calc(100%-2rem)] overflow-hidden">
         {isUpdating ? (
-          <div className="h-full w-full relative overflow-hidden">
+          <div className="h-full flex items-center justify-center">
             <style jsx>{`
               @keyframes shimmer {
                 0% {
@@ -460,7 +462,9 @@ export default function Widget({ widget }: WidgetProps) {
             </div>
           </div>
         ) : (
-          <CustomWidget code={widget.data?.code || ""} widgetId={widget.id} />
+          <div className="h-full w-full">
+            <CustomWidget code={widget.data?.code || ""} widgetId={widget.id} />
+          </div>
         )}
       </div>
     </div>
@@ -525,8 +529,18 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
             #widget-container {
               width: 100%;
               height: 100%;
-              padding: 8px;
+              padding: 0;
+              margin: 0;
               box-sizing: border-box;
+              display: flex;
+              flex-direction: column;
+              align-items: stretch;
+              justify-content: stretch;
+            }
+            #widget-container > * {
+              flex: 1;
+              min-height: 0;
+              min-width: 0;
             }
             .error-container {
               color: #ef4444;
@@ -589,7 +603,6 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
     // Set the iframe content using srcdoc
     iframe.srcdoc = iframeContent;
 
-    // Clean up when the component unmounts
     return () => {
       window.removeEventListener('message', handleMessage);
 
@@ -620,9 +633,19 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
   return (
     <iframe
       ref={iframeRef}
-      className="w-full h-full border-0"
+      className="w-full h-full"
       title={`Custom Widget ${widgetId}`}
       sandbox="allow-scripts allow-same-origin"
+      style={{
+        width: '100%',
+        height: '100%',
+        border: 'none',
+        margin: 0,
+        padding: 0,
+        display: 'block',
+        minWidth: '100%',
+        minHeight: '100%'
+      }}
     />
   );
 }
