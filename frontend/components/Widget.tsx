@@ -6,13 +6,7 @@ import { useEffect, useState, useRef } from "react"
 import type React from "react"
 import { useCanvas } from "@/hooks/useCanvas"
 import type { WidgetType } from "@/lib/types"
-import { Grip, X, Maximize2, Minimize2, MoreVertical } from "lucide-react"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { MoreVertical } from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 
 interface WidgetProps {
@@ -20,11 +14,12 @@ interface WidgetProps {
 }
 
 export default function Widget({ widget }: WidgetProps) {
-  const { updateWidget, removeWidget } = useCanvas()
+  const { updateWidget } = useCanvas()
   const [isDragging, setIsDragging] = useState(false)
-  const [isExpanded, setIsExpanded] = useState(false)
   const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState(false)
   const [updateCommand, setUpdateCommand] = useState("")
+  const [isUpdating, setIsUpdating] = useState(false)
+  const [loadingMessage, setLoadingMessage] = useState("working on it...")
   const widgetRef = useRef<HTMLDivElement>(null)
   const dragStartPosRef = useRef({ x: 0, y: 0 })
   const widgetStartPosRef = useRef({ x: 0, y: 0 })
@@ -94,45 +89,46 @@ export default function Widget({ widget }: WidgetProps) {
     document.removeEventListener('mouseup', handleDocumentMouseUp)
   }
 
-  // Handle widget removal
-  const handleRemove = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    removeWidget(widget.id)
-  }
-
-  // Toggle widget expansion
-  const toggleExpand = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    setIsExpanded(!isExpanded)
-
-    // Update widget size based on expansion state
-    updateWidget({
-      ...widget,
-      size: isExpanded
-        ? widget.originalSize || widget.size
-        : {
-          width: widget.size.width * 1.5,
-          height: widget.size.height * 1.5,
-        },
-      originalSize: isExpanded ? undefined : widget.size,
-    })
-  }
-
   // Handle widget update
   const handleUpdate = async () => {
     if (!updateCommand.trim()) return;
 
     try {
+      setIsUpdating(true);
+      setIsUpdateDialogOpen(false);
       await updateWidget({
         ...widget,
-        command: updateCommand  // Pass the command directly in the widget object
+        command: updateCommand
       });
-      setIsUpdateDialogOpen(false);
       setUpdateCommand("");
     } catch (err) {
       console.error("Error updating widget:", err);
+    } finally {
+      setIsUpdating(false);
     }
   };
+
+  // Handle loading message rotation
+  useEffect(() => {
+    if (!isUpdating) return;
+
+    const messages = [
+      "working on it...",
+      "scratching heads...",
+      "screwing bulbs...",
+      "thinking hard...",
+      "making magic...",
+      "almost there..."
+    ];
+
+    let currentIndex = 0;
+    const interval = setInterval(() => {
+      currentIndex = (currentIndex + 1) % messages.length;
+      setLoadingMessage(messages[currentIndex]);
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [isUpdating]);
 
   // Cleanup event listeners on unmount
   useEffect(() => {
@@ -167,67 +163,97 @@ export default function Widget({ widget }: WidgetProps) {
         onMouseDown={handleDragStart}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <Grip className="h-3 w-3 text-slate-500 flex-shrink-0" />
           <span className="text-[1rem] font-medium truncate">{widget.title}</span>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          <Dialog open={isUpdateDialogOpen} onOpenChange={setIsUpdateDialogOpen}>
+            <DialogTrigger asChild>
               <button
-                className="rounded-sm p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
+                className="rounded-sm px-2 py-1 text-xs text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
                 onClick={(e) => e.stopPropagation()}
               >
-                <MoreVertical className="h-3 w-3" />
+                update
               </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <Dialog open={isUpdateDialogOpen} onOpenChange={setIsUpdateDialogOpen}>
-                <DialogTrigger asChild>
-                  <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                    Update Widget
-                  </DropdownMenuItem>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>Update Widget</DialogTitle>
-                  </DialogHeader>
-                  <div className="grid gap-4 py-4">
-                    <div className="grid gap-2">
-                      <Input
-                        placeholder="Describe the changes you want to make..."
-                        value={updateCommand}
-                        onChange={(e) => setUpdateCommand(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            handleUpdate();
-                          }
-                        }}
-                      />
-                    </div>
-                    <Button onClick={handleUpdate}>Update</Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <button
-            onClick={toggleExpand}
-            className="rounded-sm p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
-          >
-            {isExpanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-          </button>
-          <button
-            onClick={handleRemove}
-            className="rounded-sm p-1 text-slate-500 hover:bg-red-100 hover:text-red-500 dark:hover:bg-red-900/30 dark:hover:text-red-400"
-          >
-            <X className="h-3 w-3" />
-          </button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Update Widget</DialogTitle>
+              </DialogHeader>
+              <div className="grid gap-4 py-4">
+                <div className="grid gap-2">
+                  <Input
+                    placeholder="Describe the changes you want to make..."
+                    value={updateCommand}
+                    onChange={(e) => setUpdateCommand(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        handleUpdate();
+                      }
+                    }}
+                  />
+                </div>
+                <Button onClick={handleUpdate} disabled={isUpdating}>
+                  {isUpdating ? "Updating..." : "Update"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
 
       {/* Widget content */}
       <div className="h-[calc(100%-2rem)] overflow-auto p-3">
-        <CustomWidget code={widget.data?.code || ""} widgetId={widget.id} />
+        {isUpdating ? (
+          <div className="h-full w-full relative overflow-hidden">
+            <style jsx>{`
+              @keyframes shimmer {
+                0% {
+                  background-position: -1000px 0;
+                }
+                100% {
+                  background-position: 1000px 0;
+                }
+              }
+              @keyframes fadeInOut {
+                0% { opacity: 0; }
+                20% { opacity: 1; }
+                80% { opacity: 1; }
+                100% { opacity: 0; }
+              }
+              .skeleton {
+                background: linear-gradient(
+                  90deg,
+                  rgba(226, 232, 240, 0.2) 25%,
+                  rgba(226, 232, 240, 0.4) 37%,
+                  rgba(226, 232, 240, 0.2) 63%
+                );
+                background-size: 1000px 100%;
+                animation: shimmer 2s infinite linear;
+              }
+              .dark .skeleton {
+                background: linear-gradient(
+                  90deg,
+                  rgba(51, 65, 85, 0.2) 25%,
+                  rgba(51, 65, 85, 0.4) 37%,
+                  rgba(51, 65, 85, 0.2) 63%
+                );
+                background-size: 1000px 100%;
+                animation: shimmer 2s infinite linear;
+              }
+              .loading-text {
+                animation: fadeInOut 3s ease-in-out infinite;
+              }
+            `}</style>
+            <div className="skeleton h-full w-full rounded-md" />
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="loading-text text-slate-500 dark:text-slate-400 text-sm font-medium">
+                {loadingMessage}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <CustomWidget code={widget.data?.code || ""} widgetId={widget.id} />
+        )}
       </div>
     </div>
   )
