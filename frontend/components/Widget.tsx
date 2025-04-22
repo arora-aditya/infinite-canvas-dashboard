@@ -14,7 +14,7 @@ interface WidgetProps {
 }
 
 export default function Widget({ widget }: WidgetProps) {
-  const { updateWidget } = useCanvas()
+  const { updateWidget, removeWidget } = useCanvas()
   const [isDragging, setIsDragging] = useState(false)
   const [isUpdateDialogOpen, setIsUpdateDialogOpen] = useState(false)
   const [updateCommand, setUpdateCommand] = useState("")
@@ -205,6 +205,16 @@ export default function Widget({ widget }: WidgetProps) {
     }
   };
 
+  const handleDelete = async () => {
+    try {
+      await removeWidget(widget.id);
+      setIsUpdateDialogOpen(false);
+    } catch (error) {
+      console.error("Error deleting widget:", error);
+      // You might want to show an error message to the user here
+    }
+  };
+
   // Handle loading message rotation
   useEffect(() => {
     if (!isUpdating) return;
@@ -282,7 +292,7 @@ export default function Widget({ widget }: WidgetProps) {
                 className="rounded-sm px-2 py-1 text-xs text-slate-500 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-600 dark:hover:text-slate-300"
                 onClick={(e) => e.stopPropagation()}
               >
-                update
+                edit
               </button>
             </DialogTrigger>
             <DialogContent>
@@ -304,6 +314,13 @@ export default function Widget({ widget }: WidgetProps) {
                 </div>
                 <Button onClick={handleUpdate} disabled={isUpdating}>
                   {isUpdating ? "Updating..." : "Update"}
+                </Button>
+                <Button 
+                  variant="destructive" 
+                  onClick={handleDelete}
+                  className="mt-2"
+                >
+                  Delete Widget
                 </Button>
               </div>
             </DialogContent>

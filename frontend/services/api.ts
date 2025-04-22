@@ -97,4 +97,26 @@ export async function updateWidget(
         console.error("Error updating widget:", error);
         throw error;
     }
+}
+
+/**
+ * Deletes a widget from the backend
+ * @param widgetId The ID of the widget to delete
+ */
+export async function deleteWidget(widgetId: string): Promise<void> {
+    try {
+        const response = await fetch(`${API_URL}/widgets/${widgetId}`, {
+            method: "DELETE",
+            headers: {
+                "Content-Type": "application/json",
+            },
+        });
+
+        if (!response.ok) {
+            throw new Error(`Failed to delete widget: ${response.statusText}`);
+        }
+    } catch (error) {
+        console.error("Error deleting widget:", error);
+        throw error;
+    }
 } 

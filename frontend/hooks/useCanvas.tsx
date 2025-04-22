@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, type ReactNode, useEffect } from "react"
 import type { WidgetType, ZoneType } from "@/lib/types"
-import { generateWidget, fetchAllWidgets, updateWidget as updateWidgetApi } from "@/services/api"
+import { generateWidget, fetchAllWidgets, updateWidget as updateWidgetApi, deleteWidget as deleteWidgetApi } from "@/services/api"
 
 interface CanvasContextType {
   widgets: WidgetType[]
@@ -123,8 +123,14 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const removeWidget = (id: string) => {
-    setWidgets(widgets.filter((widget) => widget.id !== id))
+  const removeWidget = async (id: string) => {
+    try {
+      await deleteWidgetApi(id);
+      setWidgets(widgets.filter((widget) => widget.id !== id));
+    } catch (error) {
+      console.error("Error deleting widget:", error);
+      // You might want to show an error message to the user here
+    }
   }
 
   // Zone operations
