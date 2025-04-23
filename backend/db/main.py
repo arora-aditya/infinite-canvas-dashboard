@@ -1,12 +1,20 @@
-import json
 import os
 from typing import Any, Dict, List
 
+import yaml
 from fastapi import HTTPException
 from logger import logger
 
 # Database file path
-DATABASE_FILE = "database.json"
+DATABASE_FILE = "database.yaml"
+
+
+# Custom YAML dumper to handle string literals properly
+class LiteralStringDumper(yaml.SafeDumper):
+    def represent_scalar(self, tag, value, style=None):
+        if isinstance(value, str) and "\n" in value:
+            style = "|"  # Use literal block style for strings with newlines
+        return super().represent_scalar(tag, value, style)
 
 
 # Function to read widgets from database
@@ -17,11 +25,11 @@ def read_widgets_from_db() -> List[Dict[str, Any]]:
                 f"Database file {DATABASE_FILE} does not exist, creating empty database"
             )
             with open(DATABASE_FILE, "w") as f:
-                json.dump({"widgets": []}, f)
+                yaml.safe_dump({"widgets": []}, f)
             return []
 
         with open(DATABASE_FILE, "r") as f:
-            data = json.load(f)
+            data = yaml.safe_load(f)
             return data.get("widgets", [])
     except Exception as e:
         logger.error(f"Error reading widgets from database: {str(e)}", exc_info=True)
@@ -32,7 +40,14 @@ def read_widgets_from_db() -> List[Dict[str, Any]]:
 def write_widgets_to_db(widgets: List[Dict[str, Any]]) -> None:
     try:
         with open(DATABASE_FILE, "w") as f:
-            json.dump({"widgets": widgets}, f, indent=2)
+            yaml.dump(
+                {"widgets": widgets},
+                f,
+                sort_keys=False,
+                indent=2,
+                Dumper=LiteralStringDumper,
+                allow_unicode=True,
+            )
         logger.info(f"Successfully wrote {len(widgets)} widgets to database")
     except Exception as e:
         logger.error(f"Error writing widgets to database: {str(e)}", exc_info=True)

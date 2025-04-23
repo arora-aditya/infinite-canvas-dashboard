@@ -33,6 +33,7 @@ backend/logs
 .DS_Store
 backend/database.json
 backend/database copy.json
+backend/database.yaml
 
 backend/.todo/
 frontend/.todo/
