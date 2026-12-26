@@ -75,15 +75,36 @@
               }} catch (error) {{
                 console.error('Error in custom widget:', error);
                 
-                // Create a more detailed error display
+                // Safely render error message using textContent (never innerHTML)
                 const errorContainer = document.getElementById('widget-container');
-                errorContainer.innerHTML = `
-                  <div class="error-container">
-                    <div class="error-title">Error loading widget</div>
-                    <div class="error-message">${{error.message || 'Unknown error'}}</div>
-                    ${{error.stack ? `<div class="error-stack" style="margin-top: 8px; font-size: 12px; color: #9ca3af;">${{error.stack}}</div>` : ''}}
-                  </div>
-                `;
+                if (errorContainer) {{
+                  errorContainer.textContent = '';
+
+                  const box = document.createElement('div');
+                  box.className = 'error-container';
+
+                  const titleEl = document.createElement('div');
+                  titleEl.className = 'error-title';
+                  titleEl.textContent = 'Error loading widget';
+                  box.appendChild(titleEl);
+
+                  const msgEl = document.createElement('div');
+                  msgEl.className = 'error-message';
+                  msgEl.textContent = (error && error.message) ? String(error.message) : 'Unknown error';
+                  box.appendChild(msgEl);
+
+                  if (error && error.stack) {{
+                    const stackEl = document.createElement('div');
+                    stackEl.className = 'error-stack';
+                    stackEl.style.marginTop = '8px';
+                    stackEl.style.fontSize = '12px';
+                    stackEl.style.color = '#9ca3af';
+                    stackEl.textContent = String(error.stack);
+                    box.appendChild(stackEl);
+                  }}
+
+                  errorContainer.appendChild(box);
+                }}
               }}
             </script>
           </body>

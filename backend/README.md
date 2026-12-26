@@ -1,77 +1,42 @@
-# Infinite Canvas Widget API
+# Infinite Canvas Widget API — Backend
 
-This is a FastAPI backend for the Infinite Canvas Dashboard application. It provides an API for generating widgets using AI.
+FastAPI backend for the Infinite Canvas Dashboard. Generates and updates interactive widgets using OpenAI via LangChain and persists them locally in `database.yaml`. See the root [README.md](../README.md) for full setup and security notes.
 
 ## Setup
 
-1. Create a virtual environment:
+1. Copy `.env.example` to `.env` and set your `OPENAI_API_KEY`:
+
 ```bash
-python -m venv venv
+cp .env.example .env
+```
+
+2. Create a virtual environment, install dependencies, and start the server:
+
+```bash
+./setup.sh
+./run.sh
+```
+
+Or manually:
+
+```bash
+python3 -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-2. Install dependencies:
-```bash
 pip install -r requirements.txt
+uvicorn app:app --reload --host 0.0.0.0 --port 8000
 ```
 
-3. Set up environment variables:
-   - Copy `.env.example` to `.env`
-   - Add your OpenAI API key to the `.env` file
+The API will be available at `http://localhost:8000` (Swagger docs at `http://localhost:8000/docs`).
 
-## Running the Server
+## Environment Variables
 
-```bash
-uvicorn app:app --reload
-```
-
-The server will be available at http://localhost:8000.
+See `.env.example` for the full list, including required prompt templates (`WIDGET_SYSTEM_MESSAGE`, `INIT_PROMPT_TEMPLATE`, `UPDATE_PROMPT_TEMPLATE`, `DESIGN_GUIDELINES`) and optional `ALLOWED_ORIGINS` (defaults to `http://localhost:3000`).
 
 ## API Endpoints
 
-### GET /
-
-Returns a simple message to confirm the API is running.
-
-### POST /generate-widget
-
-Generates a widget based on the user's command.
-
-Request body:
-```json
-{
-  "command": "Show me a clock in PST",
-  "canvas_position": {
-    "x": 0,
-    "y": 0
-  },
-  "window_size": {
-    "width": 1200,
-    "height": 800
-  }
-}
-```
-
-Response:
-```json
-{
-  "id": "widget-123456",
-  "type": "custom",
-  "title": "Show me a clock in PST",
-  "position": {
-    "x": 500,
-    "y": 325
-  },
-  "size": {
-    "width": 250,
-    "height": 200
-  },
-  "data": {
-    "code": "<div>...</div>"
-  }
-}
-```
-
-## API Documentation
-
-FastAPI automatically generates API documentation. Visit http://localhost:8000/docs to explore the API. 
+- `GET /` — Health check
+- `GET /widgets` — List all widgets
+- `GET /widgets/{widget_id}` — Render sandboxed HTML preview (`Content-Security-Policy: sandbox allow-scripts`)
+- `POST /widgets/generate` — Generate a new widget from a natural-language command
+- `PUT /widgets/{widget_id}` — Update widget layout/metadata or iterate via AI `command`
+- `DELETE /widgets/{widget_id}` — Delete a widget

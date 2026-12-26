@@ -1,3 +1,5 @@
+import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -13,11 +15,17 @@ logger.info("Environment variables loaded")
 app = FastAPI(title="Infinite Canvas Widget API")
 logger.info("FastAPI app initialized")
 
+# Configure CORS from ALLOWED_ORIGINS (comma-separated), defaulting to local frontend
+allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000")
+allowed_origins = [
+    origin.strip() for origin in allowed_origins_env.split(",") if origin.strip()
+] or ["http://localhost:3000"]
+
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # In production, replace with specific origins
-    allow_credentials=True,
+    allow_origins=allowed_origins,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

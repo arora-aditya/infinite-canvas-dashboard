@@ -52,7 +52,7 @@ def write_widgets_to_db(widgets: List[Dict[str, Any]]) -> None:
     except Exception as e:
         logger.error(f"Error writing widgets to database: {str(e)}", exc_info=True)
         raise HTTPException(
-            status_code=500, detail=f"Error saving widget to database: {str(e)}"
+            status_code=500, detail="Error saving widget to database"
         )
 
 

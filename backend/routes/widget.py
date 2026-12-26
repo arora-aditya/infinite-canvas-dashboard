@@ -1,6 +1,7 @@
+import html
 import json
 import os
-import traceback
+import re
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -114,9 +115,11 @@ async def get_widgets():
         logger.info("Retrieving all widgets from database")
         widgets = read_widgets_from_db()
         return widgets
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error retrieving widgets: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to retrieve widgets")
 
 
 @router.get("/{widget_id}", response_class=HTMLResponse)
@@ -132,20 +135,33 @@ async def get_widget(widget_id: str):
         if not widget_code:
             raise HTTPException(status_code=400, detail="Widget code not found")
 
+        safe_title = html.escape(str(widget.get("title", "Widget Preview")), quote=True)
+        safe_id = html.escape(str(widget.get("id", "unknown")), quote=True)
+        safe_code = re.sub(r"</script", r"<\\/script", widget_code, flags=re.IGNORECASE)
+        width = int(widget.get("size", {}).get("width", 250))
+        height = int(widget.get("size", {}).get("height", 200))
+
         # Create HTML content for the widget preview
         html_content = TEMPLATE_CONTENTS.format(
-            title=widget.get("title", "Widget Preview"),
-            id=widget.get("id", "unknown"),
-            widget_code=widget_code,
-            width=widget.get("size", {}).get("width", 250),
-            height=widget.get("size", {}).get("height", 200),
+            title=safe_title,
+            id=safe_id,
+            widget_code=safe_code,
+            width=width,
+            height=height,
         )
-        return HTMLResponse(content=html_content, status_code=200)
+        return HTMLResponse(
+            content=html_content,
+            status_code=200,
+            headers={"Content-Security-Policy": "sandbox allow-scripts"},
+        )
 
+    except HTTPException:
+        raise
     except Exception as e:
-        print(traceback.format_exc())
         logger.error(f"Error generating widget preview: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(
+            status_code=500, detail="Failed to generate widget preview"
+        )
 
 
 @router.post("/generate", response_model=WidgetResponse)
@@ -274,9 +290,11 @@ async def generate_widget(request: WidgetRequest):
         # Return the widget with the generated code
         return widget_response
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error generating widget: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to generate widget")
 
 
 @router.put("/{widget_id}", response_model=WidgetResponse)
@@ -385,9 +403,11 @@ async def update_widget(widget_id: str, request: WidgetUpdateRequest):
 
         return updated_widget
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error updating widget: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to update widget")
 
 
 @router.delete("/{widget_id}")
@@ -396,6 +416,8 @@ async def delete_widget(widget_id: str):
         logger.info(f"Deleting widget {widget_id}")
         delete_widget_from_db(widget_id)
         return {"message": "Widget deleted successfully"}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error deleting widget: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Failed to delete widget")

@@ -414,16 +414,20 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
     // Set up message listener for communication between iframe and parent
     const handleMessage = (event: MessageEvent) => {
       if (event.source !== iframe.contentWindow) return;
+      if (!event.data || typeof event.data !== 'object') return;
 
       if (event.data.type === 'widget-ready') {
         setIsLoaded(true);
       } else if (event.data.type === 'widget-error') {
-        setError(event.data.error);
+        setError(String(event.data.error || 'Unknown error'));
         setIsLoaded(true); // Still mark as loaded so we can show the error
       }
     };
 
     window.addEventListener('message', handleMessage);
+
+    // Escape closing script tags so generated code cannot break out of the inline <script>
+    const safeCode = code.replace(/<\/script/gi, '<\\/script');
 
     // Create the iframe content
     const iframeContent = `
@@ -470,8 +474,18 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
         <body>
           <div id="widget-container"></div>
           <script>
+            window.addEventListener('message', function (event) {
+              if (event.data && event.data.type === 'widget-cleanup' && typeof window.widgetCleanup === 'function') {
+                try {
+                  window.widgetCleanup();
+                } catch (cleanupErr) {
+                  console.error('Error cleaning up widget:', cleanupErr);
+                }
+              }
+            });
+
             try {
-              ${code}
+              ${safeCode}
               
               // Initialize the widget
               if (window.widgetApi && typeof window.widgetApi.init === 'function') {
@@ -483,21 +497,42 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
             } catch (error) {
               console.error('Error in custom widget:', error);
               
-              // Create a more detailed error display
+              // Safely render error message using textContent (never innerHTML)
               const errorContainer = document.getElementById('widget-container');
-              errorContainer.innerHTML = \`
-                <div class="error-container">
-                  <div class="error-title">Error loading widget</div>
-                  <div class="error-message">\${error.message || 'Unknown error'}</div>
-                  \${error.stack ? \`<div class="error-stack" style="margin-top: 8px; font-size: 12px; color: #9ca3af;">\${error.stack}</div>\` : ''}
-                </div>
-              \`;
+              if (errorContainer) {
+                errorContainer.textContent = '';
+
+                const box = document.createElement('div');
+                box.className = 'error-container';
+
+                const titleEl = document.createElement('div');
+                titleEl.className = 'error-title';
+                titleEl.textContent = 'Error loading widget';
+                box.appendChild(titleEl);
+
+                const msgEl = document.createElement('div');
+                msgEl.className = 'error-message';
+                msgEl.textContent = (error && error.message) ? String(error.message) : 'Unknown error';
+                box.appendChild(msgEl);
+
+                if (error && error.stack) {
+                  const stackEl = document.createElement('div');
+                  stackEl.className = 'error-stack';
+                  stackEl.style.marginTop = '8px';
+                  stackEl.style.fontSize = '12px';
+                  stackEl.style.color = '#9ca3af';
+                  stackEl.textContent = String(error.stack);
+                  box.appendChild(stackEl);
+                }
+
+                errorContainer.appendChild(box);
+              }
               
               // Send error to parent
               window.parent.postMessage({ 
                 type: 'widget-error', 
-                error: error.message || 'Unknown error',
-                stack: error.stack
+                error: (error && error.message) ? String(error.message) : 'Unknown error',
+                stack: error && error.stack ? String(error.stack) : undefined
               }, '*');
             }
           </script>
@@ -512,13 +547,10 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
     return () => {
       window.removeEventListener('message', handleMessage);
 
-      // Call cleanup function if it exists
+      // Ask the sandboxed iframe to run its cleanup function
       if (iframe.contentWindow) {
         try {
-          const win = iframe.contentWindow as any;
-          if (typeof win.widgetCleanup === 'function') {
-            win.widgetCleanup();
-          }
+          iframe.contentWindow.postMessage({ type: 'widget-cleanup' }, '*');
         } catch (e) {
           console.error('Error cleaning up widget:', e);
         }
@@ -541,7 +573,7 @@ function CustomWidget({ code, widgetId }: { code: string; widgetId: string }) {
       ref={iframeRef}
       className="w-full h-full border-0"
       title={`Custom Widget ${widgetId}`}
-      sandbox="allow-scripts allow-same-origin"
+      sandbox="allow-scripts"
     />
   );
 }

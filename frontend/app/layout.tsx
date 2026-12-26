@@ -2,9 +2,8 @@ import type { Metadata } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'v0 App',
-  description: 'Created with v0',
-  generator: 'v0.dev',
+  title: 'Infinite Canvas Dashboard',
+  description: 'AI-powered infinite canvas dashboard that generates and iterates on interactive widgets from natural language',
 }
 
 export default function RootLayout({
